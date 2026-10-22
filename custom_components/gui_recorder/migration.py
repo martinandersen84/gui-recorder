@@ -11,6 +11,7 @@ import yaml
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .db_stats import display_db_url
 from .file_util import write_text_atomic
 
 
@@ -229,7 +230,7 @@ def _extract_summary_from_recorder_config(recorder_cfg: dict[str, Any] | None) -
         "auto_repack": recorder_cfg.get("auto_repack"),
         "purge_keep_days": recorder_cfg.get("purge_keep_days"),
         "commit_interval": recorder_cfg.get("commit_interval"),
-        "db_url": recorder_cfg.get("db_url"),
+        "db_url": display_db_url(recorder_cfg.get("db_url")),
         "exclude_entities_count": len(exclude.get("entities") or []),
         "exclude_domains_count": len(exclude.get("domains") or []),
         "exclude_globs_count": len(exclude.get("entity_globs") or []),
@@ -340,6 +341,9 @@ def _detect_sync_status(hass: HomeAssistant) -> dict[str, Any]:
 
 async def async_detect_sync_status(hass: HomeAssistant) -> dict[str, Any]:
     status = await hass.async_add_executor_job(_detect_sync_status, hass)
+    # This status goes to the browser; the import reads the raw db_url server-side.
+    supported = status["legacy_summary"]["supported_import"]
+    supported["db_url"] = display_db_url(supported.get("db_url"))
     data = hass.data.get(DOMAIN, {}).get("data", {})
     status["legacy_imported_at"] = data.get("legacy_imported_at")
     return status
@@ -478,15 +482,13 @@ def _import_legacy_sync(hass: HomeAssistant) -> dict[str, Any]:
         if value is not None:
             updates[key] = bool(value)
 
-    # Preserve a custom SQLite db_url (e.g. a database moved to /share). The
-    # recorder only reads db_url from its own config, so dropping it on migration
-    # made HA silently start a fresh empty DB at the default path. Only carry over
-    # sqlite URLs - non-sqlite backends can't reach this point anyway (setup aborts
-    # on them), but guard defensively.
+    # Preserve a custom db_url (a SQLite database moved to /share, or a
+    # MariaDB/PostgreSQL server). The recorder only reads db_url from its own
+    # config, so dropping it on migration made HA silently start a fresh empty
+    # SQLite DB at the default path.
     db_url = supported.get("db_url")
     if isinstance(db_url, str) and db_url.strip():
-        if db_url.strip().lower().startswith("sqlite"):
-            updates["db_url"] = db_url.strip()
+        updates["db_url"] = db_url.strip()
 
     # Domain/glob/event_type filters can't be managed per-entity, but unlike
     # entities they can be carried over verbatim as YAML into the manual
@@ -520,7 +522,7 @@ def _import_legacy_sync(hass: HomeAssistant) -> dict[str, Any]:
             "auto_repack": updates.get("auto_repack"),
             "commit_interval": updates.get("commit_interval"),
             "manual_exclusions": bool(manual_block),
-            "db_url": updates.get("db_url"),
+            "db_url": display_db_url(updates.get("db_url")),
         },
         "unsupported": unsupported,
         "source": status.get("legacy_source_path"),

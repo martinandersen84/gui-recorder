@@ -10,11 +10,14 @@ from __future__ import annotations
 from pathlib import Path
 import sqlite3
 
+from unittest.mock import patch
+
 import pytest
 
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
+from custom_components.gui_recorder import db_stats
 from custom_components.gui_recorder.const import DOMAIN
 from custom_components.gui_recorder.storage import async_load_data
 from custom_components.gui_recorder.websocket_api import async_setup_websocket_api
@@ -25,6 +28,41 @@ from custom_components.gui_recorder.yaml_writer import async_write_yaml
 def auto_enable_custom_integrations(enable_custom_integrations):
     """Let Home Assistant load integrations from custom_components/."""
     return
+
+
+class _StubRecorder:
+    """Just enough of the recorder for db_stats: an engine on the config dir's SQLite file."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        from sqlalchemy import create_engine
+
+        path = Path(hass.config.path("home-assistant_v2.db"))
+        self.db_url = f"sqlite:///{path}"
+        self.engine = create_engine(self.db_url)
+        self.async_add_executor_job = hass.async_add_executor_job
+
+
+@pytest.fixture(autouse=True)
+def stub_recorder_when_not_running(hass: HomeAssistant):
+    """Most tests build their own states DB with create_states_db and run no recorder.
+
+    db_stats reads through the recorder's engine, so hand it one on that file; tests
+    that start the real recorder (test_end_to_end) keep getting the real instance.
+    """
+    real_get_instance = db_stats._get_recorder_instance
+    stubs: list[_StubRecorder] = []
+
+    def get_instance(hass_: HomeAssistant):
+        instance = real_get_instance(hass_)
+        if instance is not None:
+            return instance
+        stubs.append(_StubRecorder(hass_))
+        return stubs[-1]
+
+    with patch.object(db_stats, "_get_recorder_instance", new=get_instance):
+        yield
+    for stub in stubs:
+        stub.engine.dispose()
 
 
 @pytest.fixture

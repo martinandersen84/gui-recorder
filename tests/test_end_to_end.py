@@ -269,15 +269,15 @@ async def test_toggle_made_during_a_real_analysis_is_kept(hass: HomeAssistant, c
 
     started = threading.Event()
     release = threading.Event()
-    real_analyze = db_stats._analyze_sqlite_db
+    real_analyze = db_stats._analyze_recorder_db
 
-    def slow_analyze(db_path: str) -> dict:
+    def slow_analyze(engine) -> dict:
         # The real query, held open the way a large database would hold it.
         started.set()
         assert release.wait(10)
-        return real_analyze(db_path)
+        return real_analyze(engine)
 
-    with patch.object(db_stats, "_analyze_sqlite_db", new=slow_analyze):
+    with patch.object(db_stats, "_analyze_recorder_db", new=slow_analyze):
         analysis = asyncio.create_task(client("analyze_db"))
         while not started.is_set():
             await asyncio.sleep(0.01)
