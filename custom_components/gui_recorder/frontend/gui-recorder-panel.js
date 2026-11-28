@@ -655,8 +655,8 @@ class GuiRecorderPanel extends HTMLElement {
   _globNote(entity) {
     if (!entity.glob_hidden) return "";
     return entity.recorded
-      ? `<div class="row-note">kept by include.entities, above your exclude glob</div>`
-      : `<div class="row-note">hidden by one of your manual exclude globs/domains — switch it on here to record it anyway</div>`;
+      ? `<div class="row-note">kept by include.entities, which overrides your manual include/exclude filters</div>`
+      : `<div class="row-note">left out by your manual include/exclude filters — switch it on here to record it anyway</div>`;
   }
 
   _switchMarkup({ checked, mixed = false, disabled = false, entityId = "", deviceId = "", kind = "entity" }) {
