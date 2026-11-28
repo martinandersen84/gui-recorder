@@ -605,6 +605,9 @@ class GuiRecorderPanel extends HTMLElement {
     // Steps 2/3 must not run before the import: they would replace the user's
     // recorder config (exclusions, retention, a custom db_url) with defaults.
     const importRequired = m.legacy_detected === true && !m.legacy_imported_at;
+    // Set by the backend when the legacy config cannot be read safely (YAML tags
+    // such as !secret, invalid YAML, a missing included file): the import refuses.
+    const parseError = m.legacy_parse_error || m.legacy_message || '';
     if (!m.legacy_detected && m.gui_ready) return '';
 
     return `
@@ -614,6 +617,7 @@ class GuiRecorderPanel extends HTMLElement {
         ${m.gui_ready ? `<div class="message ok">GUI Recorder is enabled and no active configuration conflicts were detected.</div>` : ''}
         ${m.legacy_detected ? `
           <div class="message warn"><strong>Existing recorder configuration detected.</strong> ${m.legacy_source_path ? `Source: <code>${this._escapeHtml(m.legacy_source_path)}</code>.` : ''}</div>
+          ${parseError ? `<div class="message warn"><strong>This configuration cannot be imported yet.</strong> ${this._escapeHtml(parseError)}</div>` : ''}
           ${lines.length ? `<div class="row-note" style="margin:10px 0 12px;">Detected values: ${lines.map((l) => `<code>${this._escapeHtml(l)}</code>`).join(' · ')}</div>` : ''}
           ${hasUnsupported ? `<div class="message warn"><strong>Some legacy filters are not entity-level.</strong> <code>exclude.domains</code>, <code>exclude.entity_globs</code>, <code>exclude.event_types</code>, <code>include.domains</code> and <code>include.entity_globs</code> are copied automatically into the "Manual exclusions" field below when you import — review them there before completing migration.${includeEntitiesLost ? ` <code>include.entities</code> (allow-list mode) is not supported by GUI Recorder and will be lost.` : ''}</div>` : ''}
         ` : `<div class="message">No legacy recorder configuration was detected for import.</div>`}
