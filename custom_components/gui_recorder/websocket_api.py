@@ -203,7 +203,7 @@ def _build_rows(hass: HomeAssistant) -> dict:
         row_recorded, row_hidden = _row_flags(entity_entry.entity_id)
         row = {
             "entity_id": entity_entry.entity_id,
-            "name": entity_entry.original_name or entity_entry.name or entity_entry.entity_id,
+            "name": entity_entry.name or entity_entry.original_name or entity_entry.entity_id,
             "disabled_by": str(entity_entry.disabled_by) if entity_entry.disabled_by else None,
             "hidden_by": str(entity_entry.hidden_by) if entity_entry.hidden_by else None,
             "platform": entity_entry.platform,
