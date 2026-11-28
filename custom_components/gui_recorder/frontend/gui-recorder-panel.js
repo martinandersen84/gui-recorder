@@ -386,7 +386,7 @@ class GuiRecorderPanel extends HTMLElement {
     try {
       await this._hass.connection.sendMessagePromise({ type: "gui_recorder/purge_all" });
       this._refreshRecommended = true;
-      this._message = "Database purge completed. Refreshing analysis…";
+      this._message = this._autoUpdateDataValue ? "Database purge completed. Refreshing analysis…" : "Database purge completed. Click “Update data” to refresh the data.";
     } catch (err) {
       this._message = `Global purge error: ${err?.message || err}`;
       this._render();
@@ -408,7 +408,7 @@ class GuiRecorderPanel extends HTMLElement {
     try {
       await this._hass.connection.sendMessagePromise({ type: "gui_recorder/purge_excluded_entities" });
       this._refreshRecommended = true;
-      this._message = "Excluded entities purged. Refreshing analysis…";
+      this._message = this._autoUpdateDataValue ? "Excluded entities purged. Refreshing analysis…" : "Excluded entities purged. Click “Update data” to refresh the data.";
     } catch (err) {
       this._message = `Error purging excluded entities: ${err?.message || err}`;
       this._render();
@@ -435,7 +435,9 @@ class GuiRecorderPanel extends HTMLElement {
         this._message = `Purge completed for ${entityId}. Data updated.`;
       } else {
         this._refreshRecommended = true;
-        this._message = `Purge completed for ${entityId}. Refreshing analysis…`;
+        this._message = this._autoUpdateDataValue
+          ? `Purge completed for ${entityId}. Refreshing analysis…`
+          : `Purge completed for ${entityId}. Click “Update data” to refresh the data.`;
       }
     } catch (err) {
       this._message = `Error purging ${entityId}: ${err?.message || err}`;
@@ -469,7 +471,9 @@ class GuiRecorderPanel extends HTMLElement {
         this._message = `Purge completed for ${deviceName} (${result?.purged_entities || 0} entities). Data updated.`;
       } else {
         this._refreshRecommended = true;
-        this._message = `Purge completed for ${deviceName} (${result?.purged_entities || 0} entities). Refreshing analysis…`;
+        this._message = this._autoUpdateDataValue
+          ? `Purge completed for ${deviceName} (${result?.purged_entities || 0} entities). Refreshing analysis…`
+          : `Purge completed for ${deviceName} (${result?.purged_entities || 0} entities). Click “Update data” to refresh the data.`;
       }
     } catch (err) {
       this._message = `Error purging ${deviceName}: ${err?.message || err}`;
