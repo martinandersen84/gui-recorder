@@ -107,14 +107,109 @@ def _detect_active_gui_recorder_include(lines: list[str]) -> bool:
     return False
 
 
-def _parse_yaml_text(text: str) -> dict[str, Any] | None:
+class _UnsupportedYamlTag:
+    """A tagged YAML value (!secret, !include, !env_var, ...), left unresolved on purpose."""
+
+    __slots__ = ("tag",)
+
+    def __init__(self, tag: str) -> None:
+        self.tag = tag
+
+
+class _LegacyYamlLoader(yaml.SafeLoader):
+    """SafeLoader that marks tagged values instead of failing on them or resolving them."""
+
+
+_LegacyYamlLoader.add_multi_constructor(None, lambda _loader, _suffix, node: _UnsupportedYamlTag(node.tag))
+
+_IMPORT_FIX_HINT = "Correct the recorder configuration, then import again."
+
+
+def _find_unsupported_tags(value: Any, path: str = "", _seen: set[int] | None = None) -> list[str]:
+    """Describe every tagged value in a parsed config, e.g. 'exclude.entities[1]: !secret'."""
+    if isinstance(value, _UnsupportedYamlTag):
+        return [f"{path}: {value.tag}" if path else value.tag]
+    if not isinstance(value, (dict, list, tuple, set)):
+        return []
+    # YAML aliases can share (or even nest) a container: visit each one once.
+    seen = set() if _seen is None else _seen
+    if id(value) in seen:
+        return []
+    seen.add(id(value))
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            found.extend(_find_unsupported_tags(key, path, seen))
+            label = key.tag if isinstance(key, _UnsupportedYamlTag) else str(key)
+            found.extend(_find_unsupported_tags(item, f"{path}.{label}" if path else label, seen))
+    else:
+        for index, item in enumerate(value):
+            found.extend(_find_unsupported_tags(item, f"{path}[{index}]", seen))
+    return found
+
+
+def _parse_yaml_text(text: str, line_offset: int = 0) -> tuple[Any, str | None]:
+    """Parse legacy recorder YAML without resolving Home Assistant tags.
+
+    Returns (document, None) - tagged values such as !secret or !include come back
+    as _UnsupportedYamlTag markers - or (None, reason) if the text is not valid YAML.
+    An unreadable config must never be mistaken for an empty one. line_offset is
+    added to reported line numbers, for a block cut out of a larger file.
+    """
     try:
-        loaded = yaml.safe_load(text)
-        if isinstance(loaded, dict):
-            return loaded
-    except Exception:
-        return None
-    return None
+        return yaml.load(text, Loader=_LegacyYamlLoader), None  # noqa: S506 - SafeLoader subclass
+    except yaml.MarkedYAMLError as err:
+        mark = err.problem_mark or err.context_mark
+        where = f"line {mark.line + 1 + line_offset}: " if mark else ""
+        problem = err.problem or err.context or "syntax error"
+        return None, f"it is not valid YAML ({where}{problem}). {_IMPORT_FIX_HINT}"
+    except Exception as err:  # noqa: BLE001
+        return None, f"it is not valid YAML ({err}). {_IMPORT_FIX_HINT}"
+
+
+def _check_recorder_config(value: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Return (config, None) if a parsed recorder config can be carried over, else (None, reason)."""
+    if value is None:
+        # An empty "recorder:" block or file is valid: the recorder runs on defaults.
+        return {}, None
+
+    tags = _find_unsupported_tags(value)
+    if tags:
+        listed = ", ".join(tags[:5]) + (f" and {len(tags) - 5} more" if len(tags) > 5 else "")
+        return None, (
+            f"it uses YAML tags that GUI Recorder cannot carry over and does not resolve ({listed}). "
+            "Replace each tagged value with a literal value in your recorder configuration, then import again."
+        )
+
+    if not isinstance(value, dict):
+        return None, f"it must be a mapping of recorder options, not a {type(value).__name__}. {_IMPORT_FIX_HINT}"
+
+    for section in ("exclude", "include"):
+        filters = value.get(section)
+        if filters is None:
+            continue
+        if not isinstance(filters, dict):
+            return None, f"'{section}' must be a mapping. {_IMPORT_FIX_HINT}"
+        for key in ("entities", "domains", "entity_globs", "event_types"):
+            items = filters.get(key)
+            if items is None:
+                continue
+            if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+                return None, f"'{section}.{key}' must be a list of strings. {_IMPORT_FIX_HINT}"
+
+    return value, None
+
+
+def _load_recorder_file(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Read a recorder config file; returns (config, None) or (None, reason)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as err:
+        return None, f"the file could not be read ({err}). {_IMPORT_FIX_HINT}"
+    loaded, reason = _parse_yaml_text(text)
+    if reason:
+        return None, reason
+    return _check_recorder_config(loaded)
 
 
 def _extract_summary_from_recorder_config(recorder_cfg: dict[str, Any] | None) -> dict[str, Any]:
@@ -171,7 +266,9 @@ def _detect_sync_status(hass: HomeAssistant) -> dict[str, Any]:
     legacy_source_type: str | None = None
     legacy_config: dict[str, Any] | None = None
     legacy_active = False
-    legacy_message = None
+    # Why the legacy config cannot be imported (None when it can). Kept apart from
+    # legacy_config so "unreadable" is never treated as "empty".
+    legacy_problem: str | None = None
 
     if recorder_block:
         stripped = recorder_block.line.strip()
@@ -183,25 +280,37 @@ def _detect_sync_status(hass: HomeAssistant) -> dict[str, Any]:
                 legacy_source_path = include_target
                 included_path = Path(hass.config.path(include_target))
                 if included_path.exists():
-                    legacy_config = _parse_yaml_text(included_path.read_text(encoding="utf-8"))
+                    legacy_config, legacy_problem = _load_recorder_file(included_path)
                 else:
-                    legacy_message = f"Included file does not exist: {include_target}"
+                    legacy_problem = (
+                        "configuration.yaml includes it, but the file does not exist. Restore the file or "
+                        "correct the recorder: line in configuration.yaml, then import again."
+                    )
         else:
             legacy_active = True
             legacy_source_type = "inline"
             legacy_source_path = str(config_path)
-            loaded = _parse_yaml_text(recorder_block.text)
-            if loaded and "recorder" in loaded:
-                legacy_config = loaded.get("recorder")
-            elif isinstance(loaded, dict):
-                legacy_config = loaded
+            loaded, legacy_problem = _parse_yaml_text(recorder_block.text, recorder_block.start)
+            if legacy_problem is None:
+                if isinstance(loaded, dict) and "recorder" in loaded:
+                    loaded = loaded.get("recorder")
+                legacy_config, legacy_problem = _check_recorder_config(loaded)
 
     recorder_yaml_path = Path(hass.config.path("recorder.yaml"))
     recorder_yaml_exists = recorder_yaml_path.exists()
     if recorder_yaml_exists and not legacy_source_type and not gui_include_active:
         legacy_source_type = "recorder_yaml"
         legacy_source_path = str(recorder_yaml_path)
-        legacy_config = _parse_yaml_text(recorder_yaml_path.read_text(encoding="utf-8"))
+        legacy_config, legacy_problem = _load_recorder_file(recorder_yaml_path)
+        if legacy_problem:
+            legacy_problem += " If this file is no longer used, rename or remove it instead."
+
+    legacy_parse_error: str | None = None
+    if legacy_problem:
+        legacy_config = None
+        legacy_parse_error = (
+            f"The recorder configuration in {legacy_source_path} cannot be imported: {legacy_problem}"
+        )
 
     summary = _extract_summary_from_recorder_config(legacy_config)
 
@@ -214,7 +323,8 @@ def _detect_sync_status(hass: HomeAssistant) -> dict[str, Any]:
         "legacy_source_type": legacy_source_type,
         "legacy_source_path": legacy_source_path,
         "legacy_summary": summary,
-        "legacy_message": legacy_message,
+        "legacy_parse_error": legacy_parse_error,
+        "legacy_message": legacy_parse_error,
         "legacy_block_present": recorder_block is not None,
         "recorder_yaml_exists": recorder_yaml_exists,
     }
@@ -314,6 +424,16 @@ def _import_legacy_sync(hass: HomeAssistant) -> dict[str, Any]:
     status = _detect_sync_status(hass)
     if not status.get("legacy_detected"):
         return {"ok": False, "error": "No legacy recorder configuration was detected to import."}
+
+    # Fail closed: a config that could not be read safely is not an empty one.
+    # Importing it would wipe the stored exclusions and unblock steps 2/3, which
+    # then drop the user's db_url, retention and filters.
+    if status.get("legacy_parse_error"):
+        return {
+            "ok": False,
+            "error": status["legacy_parse_error"],
+            "source": status.get("legacy_source_path"),
+        }
 
     summary = status.get("legacy_summary") or {}
     supported = summary.get("supported_import") or {}
