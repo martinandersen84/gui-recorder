@@ -15,3 +15,5 @@ Thumbs.db
 *.swo
 
 *.log
+
+.pytest_cache/
