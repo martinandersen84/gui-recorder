@@ -2,12 +2,26 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import secrets
 import stat
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+
+# Errors that mean "this file cannot be replaced by a rename here", not "the write
+# failed": a configuration.yaml bind-mounted on its own into a container (EBUSY /
+# EXDEV) or living in a directory the process may not create files in (EACCES /
+# EPERM / EROFS). Those setups worked with a plain in-place write, so they keep it.
+_RENAME_IMPOSSIBLE = frozenset({errno.EBUSY, errno.EXDEV, errno.EACCES, errno.EPERM, errno.EROFS})
+
+
+def _write_in_place(target: str, content: str) -> None:
+    with open(target, "w", encoding="utf-8") as handle:
+        handle.write(content)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def write_text_atomic(path: str | os.PathLike[str], content: str) -> None:
@@ -27,12 +41,24 @@ def write_text_atomic(path: str | os.PathLike[str], content: str) -> None:
     Raises OSError. In that case the destination is untouched and the temporary
     file is removed.
 
+    Where the file cannot be replaced by a rename at all (see _RENAME_IMPOSSIBLE)
+    it is written in place, as it was before this helper existed.
+
     Home Assistant's own write_utf8_file_atomic is not used because it replaces
     a symlink with a regular file, forces mode 0644 or 0600, and writes text
     with the locale's encoding (passing bytes needs its mode argument, which
     the oldest supported release, 2024.1, does not have).
     """
     target = os.path.realpath(path)
+    try:
+        _replace_via_temp_file(target, content)
+    except OSError as err:
+        if err.errno not in _RENAME_IMPOSSIBLE:
+            raise
+        _write_in_place(target, content)
+
+
+def _replace_via_temp_file(target: str, content: str) -> None:
     directory, name = os.path.split(target)
 
     try:

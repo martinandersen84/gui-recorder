@@ -462,3 +462,34 @@ async def test_existing_owner_is_kept_when_running_as_root(hass: HomeAssistant, 
     info = config.stat()
     assert (info.st_uid, info.st_gid) == (12345, 23456)
     assert config.read_bytes() == ("default_config:\n\n" + GUI_INCLUDE).encode("utf-8")
+
+
+@pytest.mark.parametrize("code", [errno.EBUSY, errno.EXDEV])
+def test_falls_back_to_in_place_write_when_rename_is_impossible(tmp_path: Path, code: int) -> None:
+    """A configuration.yaml bind-mounted on its own cannot be renamed over."""
+    from custom_components.gui_recorder.file_util import write_text_atomic
+
+    target = tmp_path / "configuration.yaml"
+    target.write_text("old\n", encoding="utf-8")
+
+    with patch("custom_components.gui_recorder.file_util.os.replace", side_effect=OSError(code, os.strerror(code))):
+        write_text_atomic(target, "new\n")
+
+    assert target.read_text(encoding="utf-8") == "new\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["configuration.yaml"]
+
+
+def test_in_place_fallback_is_not_used_for_a_full_disk(tmp_path: Path) -> None:
+    from custom_components.gui_recorder.file_util import write_text_atomic
+
+    target = tmp_path / "configuration.yaml"
+    target.write_text("old\n", encoding="utf-8")
+
+    with (
+        patch("custom_components.gui_recorder.file_util.os.fsync", side_effect=OSError(errno.ENOSPC, "No space left on device")),
+        pytest.raises(OSError),
+    ):
+        write_text_atomic(target, "new\n")
+
+    assert target.read_text(encoding="utf-8") == "old\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["configuration.yaml"]
