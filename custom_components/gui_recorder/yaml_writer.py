@@ -7,6 +7,7 @@ import yaml
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .file_util import async_write_text_atomic
 
 _ALLOWED_EXCLUDE_KEYS = ("domains", "entity_globs", "event_types")
 _ALLOWED_INCLUDE_KEYS = ("domains", "entity_globs")
@@ -143,5 +144,5 @@ async def async_write_yaml(hass: HomeAssistant) -> str:
         parts.append(yaml.safe_dump({"include": include_block}, sort_keys=False, default_flow_style=False).rstrip())
 
     content = "\n".join(parts) + "\n"
-    await hass.async_add_executor_job(path.write_text, content, "utf-8")
+    await async_write_text_atomic(hass, path, content)
     return str(path)
