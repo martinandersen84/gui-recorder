@@ -211,10 +211,8 @@ async def test_broken_included_yaml_is_refused(hass: HomeAssistant, ws, config_d
         ("- purge_keep_days: 30\n", "mapping"),
         ("just some text\n", "mapping"),
         ("exclude:\n  - sensor.x\n", "exclude"),
-        # A bare string used to be imported one character at a time.
-        ("exclude:\n  entities: sensor.x\n", "exclude.entities"),
         ("exclude:\n  domains:\n    - {a: 1}\n", "exclude.domains"),
-        ("include:\n  entity_globs: sensor.*\n", "include.entity_globs"),
+        ("include:\n  entity_globs: 5\n", "include.entity_globs"),
     ],
 )
 async def test_config_with_an_unexpected_shape_is_refused(
@@ -350,3 +348,29 @@ async def test_aliases_do_not_hide_tags_or_loop(hass: HomeAssistant, ws, config_
     )
 
     await _assert_import_refused(hass, ws, config_dir, "recorder.yaml", "exclude.entities[0]: !secret")
+
+
+async def test_single_values_in_place_of_lists_are_imported(hass: HomeAssistant, ws, config_dir: Path) -> None:
+    """Home Assistant accepts a bare value where a list is expected; so does the import.
+
+    These used to be imported one character at a time.
+    """
+    (config_dir / "configuration.yaml").write_text(
+        "recorder:\n"
+        "  exclude:\n"
+        "    entities: sensor.x, sensor.y\n"
+        "    domains: automation\n"
+        "  include:\n"
+        "    entity_globs: sensor.*_power\n",
+        encoding="utf-8",
+    )
+
+    result = await ws.call("import_legacy")
+    assert result["ok"] is True, result
+
+    data = hass.data[DOMAIN]["data"]
+    assert data["excluded_entities"] == ["sensor.x", "sensor.y"]
+    assert yaml.safe_load(data["manual_exclusions_yaml"]) == {
+        "exclude": {"domains": ["automation"]},
+        "include": {"entity_globs": ["sensor.*_power"]},
+    }

@@ -185,20 +185,27 @@ def _check_recorder_config(value: Any) -> tuple[dict[str, Any] | None, str | Non
     if not isinstance(value, dict):
         return None, f"it must be a mapping of recorder options, not a {type(value).__name__}. {_IMPORT_FIX_HINT}"
 
+    config = dict(value)
     for section in ("exclude", "include"):
-        filters = value.get(section)
+        filters = config.get(section)
         if filters is None:
             continue
         if not isinstance(filters, dict):
             return None, f"'{section}' must be a mapping. {_IMPORT_FIX_HINT}"
+        filters = config[section] = dict(filters)
         for key in ("entities", "domains", "entity_globs", "event_types"):
             items = filters.get(key)
             if items is None:
                 continue
+            if isinstance(items, str):
+                # Home Assistant accepts a single value in place of a list (and a
+                # comma-separated string for entities); carry it over as a list.
+                parts = items.split(",") if key == "entities" else [items]
+                items = filters[key] = [part.strip() for part in parts if part.strip()]
             if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
                 return None, f"'{section}.{key}' must be a list of strings. {_IMPORT_FIX_HINT}"
 
-    return value, None
+    return config, None
 
 
 def _load_recorder_file(path: Path) -> tuple[dict[str, Any] | None, str | None]:
