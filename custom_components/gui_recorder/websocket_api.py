@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import fnmatch
+from collections.abc import Callable
 import logging
-import re
 
 import voluptuous as vol
 
@@ -11,12 +10,13 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entityfilter import generate_filter
 
 from .const import DOMAIN, INTEGRATION_VERSION
 from .db_stats import async_analyze_db
 from .migration import async_detect_sync_status, async_disable_legacy, async_ensure_gui_enabled, async_import_legacy
 from .storage import async_reload_data, async_save_data
-from .yaml_writer import async_write_yaml, parse_manual_exclusions
+from .yaml_writer import async_write_yaml, build_filter_blocks, parse_manual_exclusions
 
 _LOGGER = logging.getLogger(__name__)
 _BLOCK_API_WARNED = False
@@ -67,42 +67,59 @@ def _normalize_excluded(values) -> list[str]:
     return sorted(normalized)
 
 
-def _manual_exclude_filters(data: dict) -> tuple[set[str], re.Pattern[str] | None]:
-    """Domains and globs from the manual field that hide entities from the recorder.
+def _recorder_filters(data: dict) -> tuple[Callable[[str], bool], Callable[[str], bool]]:
+    """Home Assistant's own entity filter for the YAML we generate, plus its manual part.
 
-    The glob pattern is built exactly the way homeassistant.helpers.entityfilter
-    builds it (fnmatch.translate joined with "|", matched with .match), so what we
-    consider hidden is what the recorder actually skips.
+    Both are built by homeassistant.helpers.entityfilter - the code the recorder
+    itself runs - from the very blocks async_write_yaml emits, so the panel cannot
+    disagree with the recorder about which rule wins (e.g. that exclude.domains is
+    ignored as soon as an include domain/glob exists, or that such an include turns
+    everything it does not match off).
+
+    The first filter is the recorder's verdict. The second one leaves the per-entity
+    lists out: what the user's manual domain/glob filters decide on their own.
+    """
+    exclude, include = build_filter_blocks(data)
+    recorder_filter = generate_filter(
+        include.get("domains", []),
+        include.get("entities", []),
+        exclude.get("domains", []),
+        exclude.get("entities", []),
+        include.get("entity_globs", []),
+        exclude.get("entity_globs", []),
+    )
+    manual_filter = generate_filter(
+        include.get("domains", []),
+        [],
+        exclude.get("domains", []),
+        [],
+        include.get("entity_globs", []),
+        exclude.get("entity_globs", []),
+    )
+    return recorder_filter, manual_filter
+
+
+def _is_glob_hidden(entity_id: str, manual_filter: Callable[[str], bool]) -> bool:
+    """True if the user's own manual domain/glob filters keep this entity out.
+
+    That is an exclude domain/glob matching it, or include domains/globs that do
+    not match it. Only include.entities (the rescue list) gets such an entity
+    recorded.
     """
     try:
-        manual = parse_manual_exclusions(data.get("manual_exclusions_yaml", ""))
+        return not manual_filter(entity_id)
     except ValueError:
-        return set(), None
-
-    exclude = manual.get("exclude", {})
-    domains = set(exclude.get("domains") or [])
-    globs = exclude.get("entity_globs") or []
-    pattern = re.compile("(?:" + "|".join(fnmatch.translate(glob) for glob in set(globs)) + ")") if globs else None
-    return domains, pattern
+        # Not "domain.object_id" (stray database rows): no state can carry such an
+        # id, so there is nothing to hide - and nothing valid to put in include.entities.
+        return False
 
 
-def _is_glob_hidden(entity_id: str, domains: set[str], pattern: re.Pattern[str] | None) -> bool:
-    """True if one of the user's own manual exclude domains/globs matches this entity."""
-    if entity_id.split(".", 1)[0] in domains:
-        return True
-    return bool(pattern and pattern.match(entity_id))
-
-
-def _entity_recorded(entity_id: str, excluded: set[str], rescued: set[str], hidden: bool) -> bool:
-    """Whether the recorder will actually record this entity.
-
-    A hidden entity is only recorded when it is on the rescue list: with exclude
-    domains/globs present, include.entities is the only rule that outranks them
-    (entityfilter case 4b), and it also outranks exclude.entities.
-    """
-    if hidden:
-        return entity_id in rescued
-    return entity_id not in excluded
+def _entity_recorded(entity_id: str, recorder_filter: Callable[[str], bool], excluded: set[str]) -> bool:
+    """Whether the recorder will actually record this entity, per the generated YAML."""
+    try:
+        return bool(recorder_filter(entity_id))
+    except ValueError:
+        return entity_id not in excluded
 
 
 def _apply_toggle(data: dict, entity_ids: set[str], recorded: bool, rescue: bool = False) -> bool:
@@ -116,15 +133,15 @@ def _apply_toggle(data: dict, entity_ids: set[str], recorded: bool, rescue: bool
     excluded = set(_normalize_excluded(data.get("excluded_entities", [])))
     rescued = set(_normalize_excluded(data.get("rescued_entities", [])))
     before = (set(excluded), set(rescued))
-    domains, pattern = _manual_exclude_filters(data)
+    _, manual_filter = _recorder_filters(data)
 
     for entity_id in entity_ids:
         if recorded:
             excluded.discard(entity_id)
-            # Removing it from exclude.entities is not enough when one of the user's
-            # own globs hides it - that needs include.entities, which is what the
-            # rescue list becomes.
-            if rescue and _is_glob_hidden(entity_id, domains, pattern):
+            # Removing it from exclude.entities is not enough when the user's own
+            # domain/glob filters keep it out - that needs include.entities, which
+            # is what the rescue list becomes.
+            if rescue and _is_glob_hidden(entity_id, manual_filter):
                 rescued.add(entity_id)
         else:
             rescued.discard(entity_id)
@@ -181,11 +198,10 @@ def _build_rows(hass: HomeAssistant) -> dict:
     data = hass.data[DOMAIN]["data"]
     excluded = set(data.get("excluded_entities", []))
     rescued = set(data.get("rescued_entities", []))
-    manual_domains, manual_pattern = _manual_exclude_filters(data)
+    recorder_filter, manual_filter = _recorder_filters(data)
 
     def _row_flags(entity_id: str) -> tuple[bool, bool]:
-        hidden = _is_glob_hidden(entity_id, manual_domains, manual_pattern)
-        return _entity_recorded(entity_id, excluded, rescued, hidden), hidden
+        return _entity_recorded(entity_id, recorder_filter, excluded), _is_glob_hidden(entity_id, manual_filter)
 
     stats_payload = _build_stats_payload(hass)
     entity_counts = stats_payload.get("entity_counts", {})

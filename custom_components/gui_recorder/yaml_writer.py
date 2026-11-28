@@ -65,18 +65,15 @@ def parse_manual_exclusions(text: str) -> dict[str, dict[str, list[str]]]:
     return result
 
 
-async def async_write_yaml(hass: HomeAssistant) -> str:
-    data = hass.data[DOMAIN]["data"]
-    generated_path = data.get("generated_path", "gui_recorder.yaml")
+def build_filter_blocks(data: dict) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """The exclude and include blocks exactly as async_write_yaml emits them.
+
+    Single source of truth for the recorder filter GUI Recorder generates: the
+    panel builds Home Assistant's own entity filter from these same blocks, so
+    what it shows as recorded can never drift from what the file says.
+    """
     excluded_entities = sorted(set(data.get("excluded_entities", [])))
     rescued_entities = sorted(set(data.get("rescued_entities", [])))
-    purge_keep_days = int(data.get("purge_keep_days", 10))
-    auto_purge = bool(data.get("auto_purge", True))
-    auto_repack = bool(data.get("auto_repack", True))
-    commit_interval = int(data.get("commit_interval", 5))
-    db_url = data.get("db_url")
-
-    path = Path(hass.config.path(generated_path))
 
     try:
         manual = parse_manual_exclusions(data.get("manual_exclusions_yaml", ""))
@@ -101,12 +98,13 @@ async def async_write_yaml(hass: HomeAssistant) -> str:
     manual_include = manual.get("include", {})
     include_block: dict[str, list[str]] = {}
 
-    # Entities rescued from the user's own exclude domains/globs. include.entities is
+    # Entities rescued from the user's own domain/glob filters. include.entities is
     # the only rule that outranks those, but it is only safe while such a filter is
     # still configured: that keeps the recorder in entityfilter case 4a/4b, where
-    # everything unmatched keeps recording. With no domain or glob filter left, the
-    # same key would turn the whole config into an allowlist (case 6) - and nothing
-    # would be hidden in the first place, so there is nothing to rescue either.
+    # the domain/glob filters keep deciding for every other entity. With no domain
+    # or glob filter left, the same key would turn the whole config into an
+    # allowlist (case 6) - and nothing would be hidden in the first place, so there
+    # is nothing to rescue either.
     has_domain_or_glob = any(
         section.get(key)
         for section, keys in ((manual_exclude, ("domains", "entity_globs")), (manual_include, ("domains", "entity_globs")))
@@ -118,6 +116,22 @@ async def async_write_yaml(hass: HomeAssistant) -> str:
     for key in _ALLOWED_INCLUDE_KEYS:
         if manual_include.get(key):
             include_block[key] = manual_include[key]
+
+    return exclude_block, include_block
+
+
+async def async_write_yaml(hass: HomeAssistant) -> str:
+    data = hass.data[DOMAIN]["data"]
+    generated_path = data.get("generated_path", "gui_recorder.yaml")
+    purge_keep_days = int(data.get("purge_keep_days", 10))
+    auto_purge = bool(data.get("auto_purge", True))
+    auto_repack = bool(data.get("auto_repack", True))
+    commit_interval = int(data.get("commit_interval", 5))
+    db_url = data.get("db_url")
+
+    path = Path(hass.config.path(generated_path))
+
+    exclude_block, include_block = build_filter_blocks(data)
 
     parts: list[str] = []
     parts.append("# This file is managed by the GUI Recorder integration.")
