@@ -11,6 +11,7 @@ import yaml
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .file_util import write_text_atomic
 
 
 @dataclass
@@ -33,7 +34,7 @@ def _config_path(hass: HomeAssistant) -> Path:
 def _make_backup(path: Path) -> str:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     backup = path.with_name(f"{path.name}.gui_recorder_backup_{stamp}")
-    backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    write_text_atomic(backup, path.read_text(encoding="utf-8"))
     return str(backup)
 
 
@@ -362,11 +363,17 @@ def _disable_legacy_sync(hass: HomeAssistant) -> dict[str, Any]:
     if _is_gui_recorder_include_target(include_target):
         return {"ok": False, "error": "The active recorder config already points to gui_recorder.yaml."}
 
-    backup = _make_backup(config_path)
-    updated = _comment_block(lines, recorder_block)
-    config_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    try:
+        backup = _make_backup(config_path)
+        updated = _comment_block(lines, recorder_block)
+        write_text_atomic(config_path, "\n".join(updated) + "\n")
+    except OSError as err:
+        # configuration.yaml is unchanged and still points at the include, so
+        # the include must stay where it is.
+        return {"ok": False, "error": f"Could not update configuration.yaml (the file was left as it was): {err}"}
 
     renamed_include: str | None = None
+    warning: dict[str, str] = {}
     if include_target:
         included_path = Path(hass.config.path(include_target))
         if included_path.exists():
@@ -374,14 +381,20 @@ def _disable_legacy_sync(hass: HomeAssistant) -> dict[str, Any]:
             disabled_path = included_path.with_name(
                 f"{included_path.name}.gui_recorder_disabled_{stamp}"
             )
-            included_path.rename(disabled_path)
-            renamed_include = str(disabled_path)
+            try:
+                included_path.rename(disabled_path)
+                renamed_include = str(disabled_path)
+            except OSError as err:
+                # The legacy config is already disabled in configuration.yaml;
+                # the file it used to include just keeps its name.
+                warning = {"warning": f"Could not rename {include_target}: {err}"}
 
     return {
         "ok": True,
         "backup_path": backup,
         "changed_file": str(config_path),
         "renamed_include": renamed_include,
+        **warning,
     }
 
 
@@ -404,7 +417,6 @@ def _ensure_gui_sync(hass: HomeAssistant) -> dict[str, Any]:
             }
 
     gui_include_active = _detect_active_gui_recorder_include(lines)
-    backup = _make_backup(config_path)
 
     updated = list(lines)
     if not gui_include_active:
@@ -412,7 +424,11 @@ def _ensure_gui_sync(hass: HomeAssistant) -> dict[str, Any]:
             updated.append("")
         updated.append("recorder: !include gui_recorder.yaml")
 
-    config_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    try:
+        backup = _make_backup(config_path)
+        write_text_atomic(config_path, "\n".join(updated) + "\n")
+    except OSError as err:
+        return {"ok": False, "error": f"Could not update configuration.yaml (the file was left as it was): {err}"}
     return {"ok": True, "backup_path": backup, "changed_file": str(config_path)}
 
 
