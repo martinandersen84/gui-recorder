@@ -632,7 +632,10 @@ async def ws_purge_entity(hass: HomeAssistant, connection: websocket_api.ActiveC
         blocking=True,
     )
     await _wait_recorder_idle(hass)
-    stats = await async_analyze_db(hass)
+    # The analysis counts rows for every entity: skip it when the user turned off
+    # "Auto-update data after purge" and let the panel flag the data as outdated.
+    auto_update = bool(hass.data[DOMAIN]["data"].get("auto_update_data", True))
+    stats = await async_analyze_db(hass) if auto_update else None
     connection.send_result(msg["id"], {"ok": True, "refresh_required": True, "stats": stats})
 
 
@@ -650,7 +653,9 @@ async def ws_purge_device(hass: HomeAssistant, connection: websocket_api.ActiveC
             blocking=True,
         )
         await _wait_recorder_idle(hass)
-    stats = await async_analyze_db(hass)
+    # Same rule as ws_purge_entity: no analysis unless auto-update is enabled.
+    auto_update = bool(hass.data[DOMAIN]["data"].get("auto_update_data", True))
+    stats = await async_analyze_db(hass) if auto_update else None
     connection.send_result(msg["id"], {"ok": True, "refresh_required": True, "purged_entities": len(entity_ids), "stats": stats})
 
 
