@@ -173,6 +173,23 @@ class GuiRecorderPanel extends HTMLElement {
     return m.legacy_detected === true && !m.gui_include_active;
   }
 
+  // Retention the backend applies when purging: the last saved value, not the
+  // (possibly edited and unsaved) content of the retention input box.
+  _savedKeepDays() {
+    return Number(this._data?.purge_keep_days || 10);
+  }
+
+  _savedKeepDaysText() {
+    const days = this._savedKeepDays();
+    return `${days} day${days === 1 ? "" : "s"}`;
+  }
+
+  _unsavedKeepDaysWarning() {
+    const typed = String(this._keepDaysValue ?? "").trim();
+    if (Number(typed) === this._savedKeepDays()) return "";
+    return `The retention field ${typed ? `shows ${typed}` : "is empty"}, but that change has not been saved: this purge will use the saved ${this._savedKeepDaysText()}. `;
+  }
+
   _entityMatches(entity) {
     if (!this._filter) return true;
     const text = `${entity.entity_id} ${entity.name} ${entity.platform} ${entity.domain}`.toLowerCase();
@@ -379,7 +396,7 @@ class GuiRecorderPanel extends HTMLElement {
 
   async _purgeAll() {
     if (this._isPurgeBusy()) return;
-    if (!confirm(`This will purge recorder data older than the configured global retention (${this._keepDaysValue} day${Number(this._keepDaysValue) === 1 ? "" : "s"}). It will not delete recent data kept by the retention window. Continue?`)) return;
+    if (!confirm(`This will purge recorder data older than the configured global retention (${this._savedKeepDaysText()}). It will not delete recent data kept by the retention window. ${this._unsavedKeepDaysWarning()}Continue?`)) return;
     this._purgingAll = true;
     this._message = "Purging recorder data older than the configured retention…";
     this._render();
@@ -874,7 +891,7 @@ class GuiRecorderPanel extends HTMLElement {
           <div class="settings-grid">
             <div class="setting-box">
               <div class="stat-label">Purge DB</div>
-              <div class="row-note">Deletes recorder data older than the current global retention of <strong>${this._escapeHtml(this._keepDaysValue)}</strong> day${Number(this._keepDaysValue) === 1 ? "" : "s"}. Recent data inside that retention window is kept.</div>
+              <div class="row-note">Deletes recorder data older than the current global retention of <strong>${this._escapeHtml(this._savedKeepDays())}</strong> day${this._savedKeepDays() === 1 ? "" : "s"}. Recent data inside that retention window is kept.</div>
               <div class="setting-actions" style="margin-top:12px;">
                 <button class="action-button danger" id="purge-all" ${purgeActionBusy ? "disabled" : ""}>${this._purgingAll ? "Purging…" : "Purge DB"}</button>
               </div>
