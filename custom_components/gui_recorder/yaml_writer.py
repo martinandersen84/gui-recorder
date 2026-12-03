@@ -14,7 +14,7 @@ _ALLOWED_EXCLUDE_KEYS = ("domains", "entity_globs", "event_types")
 _ALLOWED_INCLUDE_KEYS = ("domains", "entity_globs")
 _ALLOWED_TOP_KEYS = {"exclude": _ALLOWED_EXCLUDE_KEYS, "include": _ALLOWED_INCLUDE_KEYS}
 # A YAML tag plus its arguments, e.g. "!secret recorder_db_url" or "!env_var DB_URL default".
-_YAML_TAG_REFERENCE = re.compile(r"^![a-z_]+(?: [^\s#'\"]+)+$")
+YAML_TAG_REFERENCE = re.compile(r"^![a-z_]+(?: [^\s#'\"]+)+$")
 
 
 def parse_manual_exclusions(text: str) -> dict[str, dict[str, list[str]]]:
@@ -147,10 +147,10 @@ async def async_write_yaml(hass: HomeAssistant) -> str:
     parts.append(f"commit_interval: {commit_interval}")
     if isinstance(db_url, str) and db_url.strip():
         db_url = db_url.strip()
-        if _YAML_TAG_REFERENCE.match(db_url):
-            # A stored tag reference ('!secret recorder_db_url', kept by installs that
-            # imported one before imports refused tags): write it back verbatim so HA
-            # resolves it. Quoted, the recorder would try to connect to the literal text.
+        if YAML_TAG_REFERENCE.match(db_url):
+            # A tag reference ('!secret recorder_db_url', as the migration carries it
+            # over): write it back verbatim so HA resolves it. Quoted, the recorder
+            # would try to connect to the literal text.
             parts.append(f"db_url: {db_url}")
         else:
             # safe_dump quotes the value if the URL needs it (it usually doesn't,

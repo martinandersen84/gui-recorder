@@ -240,21 +240,46 @@ async def test_full_migration_of_an_allow_list_config(hass: HomeAssistant, clien
     assert entity_filter("sensor.noisy") is False
 
 
-async def test_migration_refuses_a_config_with_secrets(hass: HomeAssistant, client, config_dir: Path) -> None:
-    config = "recorder:\n  db_url: !secret recorder_db\n  purge_keep_days: 30\n"
+async def test_migration_refuses_a_config_with_tags(hass: HomeAssistant, client, config_dir: Path) -> None:
+    config = "recorder:\n  purge_keep_days: 30\n  exclude:\n    entities: !include recorder_excluded.yaml\n"
     (config_dir / "configuration.yaml").write_text(config, encoding="utf-8")
-    (config_dir / "secrets.yaml").write_text("recorder_db: sqlite:////share/ha/history.db\n", encoding="utf-8")
+    (config_dir / "recorder_excluded.yaml").write_text("- sensor.noisy\n", encoding="utf-8")
     await client("set_entity", entity_id="sensor.already_excluded", recorded=False)
 
     result = await client("import_legacy")
     assert result["ok"] is False
-    assert "!secret" in result["error"]
-    assert "history.db" not in result["error"]
+    assert "!include" in result["error"]
+    assert "sensor.noisy" not in result["error"]
 
     assert (await client("disable_legacy"))["ok"] is False
     assert (await client("enable_gui"))["ok"] is False
     assert (config_dir / "configuration.yaml").read_text(encoding="utf-8") == config
     assert yaml.safe_load(read_generated_yaml(config_dir))["exclude"] == {"entities": ["sensor.already_excluded"]}
+
+
+async def test_full_migration_keeps_a_secret_db_url(hass: HomeAssistant, client, config_dir: Path) -> None:
+    """A '!secret' db_url goes through all three steps unresolved, and HA still resolves it."""
+    from homeassistant.components.recorder import CONFIG_SCHEMA
+    from homeassistant.util.yaml import Secrets, load_yaml
+
+    secret_url = "sqlite:////share/ha/history.db"
+    (config_dir / "configuration.yaml").write_text(
+        "recorder:\n  db_url: !secret recorder_db\n  purge_keep_days: 30\n", encoding="utf-8"
+    )
+    (config_dir / "secrets.yaml").write_text(f"recorder_db: {secret_url}\n", encoding="utf-8")
+
+    imported = await client("import_legacy")
+    assert imported["ok"] is True
+    assert imported["imported"]["db_url"] == "!secret recorder_db"
+    assert (await client("disable_legacy"))["ok"] is True
+    assert (await client("enable_gui"))["ok"] is True
+    assert secret_url not in read_generated_yaml(config_dir)
+
+    # What the recorder gets at the next start: configuration.yaml -> gui_recorder.yaml -> secrets.yaml.
+    loaded = load_yaml(config_dir / "configuration.yaml", Secrets(config_dir))
+    validated = CONFIG_SCHEMA({"recorder": loaded["recorder"]})["recorder"]
+    assert validated["db_url"] == secret_url
+    assert validated["purge_keep_days"] == 30
 
 
 async def test_toggle_made_during_a_real_analysis_is_kept(hass: HomeAssistant, client, config_dir: Path) -> None:

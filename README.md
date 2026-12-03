@@ -99,7 +99,7 @@ To leave `configuration.yaml` clean (recommended), fold `gui_recorder.yaml` back
 ## Requirements
 
 - Home Assistant **2024.1.0** or later.
-- Recorder database on **SQLite**, **MariaDB/MySQL** or **PostgreSQL**. A custom `db_url` is carried over by the migration unchanged, and the panel shows it with the password masked.
+- Recorder database on **SQLite**, **MariaDB/MySQL** or **PostgreSQL**. A custom `db_url` is carried over by the migration unchanged (a `!secret` or `!env_var` reference stays a reference), and the panel shows it with the password masked.
 
 ## Support
 

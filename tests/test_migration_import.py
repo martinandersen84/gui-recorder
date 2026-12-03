@@ -14,6 +14,7 @@ import pytest
 import yaml
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util.yaml import Secrets, load_yaml
 
 from custom_components.gui_recorder.const import DOMAIN
 
@@ -114,18 +115,53 @@ async def _assert_import_refused(hass: HomeAssistant, ws, config_dir: Path, *nee
     return result
 
 
-async def test_inline_secret_is_not_imported_as_empty(hass: HomeAssistant, ws, config_dir: Path) -> None:
+async def test_inline_secret_db_url_is_carried_over_unresolved(hass: HomeAssistant, ws, config_dir: Path) -> None:
     (config_dir / "configuration.yaml").write_text(INLINE_SECRET, encoding="utf-8")
     (config_dir / "secrets.yaml").write_text(f"recorder_db: {SECRET_VALUE}\n", encoding="utf-8")
 
-    result = await _assert_import_refused(hass, ws, config_dir, "configuration.yaml", "!secret", "db_url", "literal")
-
-    # The secret is never resolved: not in the answer, the status, storage or the generated file.
     status = await ws.call("get_migration_status")
-    for haystack in (repr(result), repr(status), repr(hass.data[DOMAIN]["data"]), read_generated_yaml(config_dir)):
+    assert status["legacy_parse_error"] is None
+    assert status["legacy_summary"]["db_url"] == "!secret recorder_db"
+
+    result = await ws.call("import_legacy")
+    assert result["ok"] is True
+    data = hass.data[DOMAIN]["data"]
+    assert data["db_url"] == "!secret recorder_db"
+    assert data["excluded_entities"] == ["sensor.x"]
+
+    # Written back as the reference, unquoted, so Home Assistant resolves it itself...
+    generated = config_dir / "gui_recorder.yaml"
+    assert "\ndb_url: !secret recorder_db\n" in read_generated_yaml(config_dir)
+    assert load_yaml(generated, Secrets(config_dir))["db_url"] == SECRET_VALUE
+
+    # ...while the secret is never resolved here: not in the answer, the status, storage or the file.
+    status = await ws.call("get_migration_status")
+    for haystack in (repr(result), repr(status), repr(data), read_generated_yaml(config_dir)):
         assert SECRET_VALUE not in haystack
-    assert status["legacy_summary"]["db_url"] is None
-    assert status["legacy_summary"]["exclude_entities_count"] == 0
+
+
+async def test_env_var_db_url_is_carried_over_unresolved(hass: HomeAssistant, ws, config_dir: Path) -> None:
+    (config_dir / "configuration.yaml").write_text("recorder: !include recorder.yaml\n", encoding="utf-8")
+    (config_dir / "recorder.yaml").write_text("db_url: !env_var RECORDER_DB_URL\npurge_keep_days: 30\n", encoding="utf-8")
+
+    result = await ws.call("import_legacy")
+    assert result["ok"] is True
+    assert hass.data[DOMAIN]["data"]["db_url"] == "!env_var RECORDER_DB_URL"
+    assert "\ndb_url: !env_var RECORDER_DB_URL\n" in read_generated_yaml(config_dir)
+
+
+@pytest.mark.parametrize(
+    ("db_url", "needle"),
+    [
+        ("!include db_url.yaml", "!include"),
+        ("!secret", "!secret"),
+        ("!secret [a, b]", "!secret"),
+    ],
+)
+async def test_other_tagged_db_urls_are_refused(hass: HomeAssistant, ws, config_dir: Path, db_url: str, needle: str) -> None:
+    (config_dir / "configuration.yaml").write_text(INLINE_SECRET.replace("!secret recorder_db", db_url), encoding="utf-8")
+
+    await _assert_import_refused(hass, ws, config_dir, "configuration.yaml", needle, "db_url", "literal")
 
 
 async def test_status_reports_no_error_for_a_healthy_config(hass: HomeAssistant, ws, config_dir: Path) -> None:
@@ -144,7 +180,7 @@ async def test_status_reports_no_error_for_a_healthy_config(hass: HomeAssistant,
     ("recorder_yaml", "needles"),
     [
         ("purge_keep_days: 30\nexclude: !include recorder_exclude.yaml\n", ("recorder.yaml", "!include", "exclude")),
-        ("db_url: !env_var RECORDER_DB\npurge_keep_days: 30\n", ("recorder.yaml", "!env_var", "db_url")),
+        ("purge_keep_days: !env_var KEEP_DAYS\n", ("recorder.yaml", "!env_var", "purge_keep_days")),
         ("exclude:\n  entities:\n    - sensor.x\n    - !secret hidden_entity\n", ("recorder.yaml", "!secret", "exclude.entities")),
         ("exclude:\n  entities: !include_dir_merge_list excluded/\n", ("recorder.yaml", "!include_dir_merge_list")),
     ],
@@ -226,14 +262,14 @@ async def test_config_with_an_unexpected_shape_is_refused(
 
 async def test_unreferenced_recorder_yaml_with_tags_is_refused(hass: HomeAssistant, ws, config_dir: Path) -> None:
     (config_dir / "configuration.yaml").write_text("logger:\n  default: info\n", encoding="utf-8")
-    (config_dir / "recorder.yaml").write_text("db_url: !secret recorder_db\n", encoding="utf-8")
+    (config_dir / "recorder.yaml").write_text("purge_keep_days: !secret recorder_days\n", encoding="utf-8")
 
     await _assert_import_refused(hass, ws, config_dir, "recorder.yaml", "!secret")
 
 
 async def test_import_works_once_the_tag_is_replaced(hass: HomeAssistant, ws, config_dir: Path) -> None:
     config = config_dir / "configuration.yaml"
-    config.write_text(INLINE_SECRET, encoding="utf-8")
+    config.write_text(INLINE_SECRET.replace("!secret recorder_db", "!include db_url.yaml"), encoding="utf-8")
     assert (await ws.call("import_legacy"))["ok"] is False
 
     config.write_text(INLINE_SECRET.replace("!secret recorder_db", "sqlite:////share/ha.db"), encoding="utf-8")
