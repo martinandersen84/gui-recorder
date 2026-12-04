@@ -53,15 +53,15 @@ async def test_toggle_during_db_analysis_is_not_lost(hass: HomeAssistant, ws, co
 
     started = threading.Event()
     release = threading.Event()
-    real_analyze = db_stats._analyze_sqlite_db
+    real_analyze = db_stats._analyze_recorder_db
 
-    def slow_analyze(db_path: str) -> dict:
+    def slow_analyze(engine) -> dict:
         started.set()
         assert release.wait(10)
-        return real_analyze(db_path)
+        return real_analyze(engine)
 
     # A plain function, not a Mock: the test harness runs Mock executor jobs inline.
-    with patch.object(db_stats, "_analyze_sqlite_db", new=slow_analyze):
+    with patch.object(db_stats, "_analyze_recorder_db", new=slow_analyze):
         analysis = hass.async_create_task(db_stats.async_analyze_db(hass))
         try:
             async with asyncio.timeout(10):
