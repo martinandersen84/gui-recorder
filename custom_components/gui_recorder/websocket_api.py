@@ -238,8 +238,8 @@ def _build_rows(hass: HomeAssistant) -> dict:
                     {
                         "device_id": device.id,
                         "name": device.name_by_user or device.name or "Unnamed device",
-                        "manufacturer": device.manufacturer,
-                        "model": device.model,
+                        "manufacturer": device.manufacturer if isinstance(device, dr.DeviceEntry) else None,
+                        "model": device.model if isinstance(device, dr.DeviceEntry) else None,
                         "entities": [],
                         "record_count": 0,
                     },
