@@ -74,3 +74,28 @@ async def test_device_entity_uses_user_name(hass: HomeAssistant, ws) -> None:
     assert tree["orphans"] == []
     assert [dev["device_id"] for dev in tree["devices"]] == [device.id]
     _assert_names(tree["devices"][0]["entities"], entity_ids)
+
+
+async def test_child_device_has_no_manufacturer_or_model(hass: HomeAssistant, ws, caplog) -> None:
+    config_entry = MockConfigEntry(domain="test")
+    config_entry.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    parent = registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={("test", "hub")},
+        manufacturer="Acme",
+    )
+    child = registry.async_get_or_create_child(
+        config_entry_id=config_entry.entry_id,
+        identifiers={("test", "zone")},
+        name="Zone",
+        parent_device_id=parent.id,
+    )
+    _add_entities(hass, "child", device_id=child.id, config_entry=config_entry)
+
+    tree = await ws.call("get_tree")
+
+    assert tree["devices"][0]["manufacturer"] is None
+    assert tree["devices"][0]["model"] is None
+    assert "ChildDeviceEntry" not in caplog.text
+
