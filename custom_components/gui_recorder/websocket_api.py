@@ -191,6 +191,29 @@ def _build_stats_payload(hass: HomeAssistant) -> dict:
     }
 
 
+def _device_details(device_registry: dr.DeviceRegistry, device) -> tuple[str, str | None, str | None]:
+    """Name, manufacturer and model to show for a device.
+
+    Child devices (ChildDeviceEntry, newer Home Assistant) have no manufacturer or
+    model of their own: reading them logs a deprecation warning and stops working in
+    HA 2027.9 (#34). Those come from the nearest main device up the parent chain,
+    which also names the child when it has no name. getattr with a default keeps
+    this working on releases that have no child devices at all.
+    """
+    name = device.name_by_user or device.name
+    main = device
+    for _ in range(5):
+        parent_id = getattr(main, "parent_device_id", None)
+        if not parent_id:
+            break
+        main = device_registry.async_get(parent_id)
+        if main is None:
+            break
+        name = name or main.name_by_user or main.name
+    if main is None or getattr(main, "parent_device_id", None):
+        return name or "Unnamed device", None, None
+    return name or "Unnamed device", main.manufacturer, main.model
+
 @callback
 def _build_rows(hass: HomeAssistant) -> dict:
     entity_registry = er.async_get(hass)
@@ -233,17 +256,17 @@ def _build_rows(hass: HomeAssistant) -> dict:
         if entity_entry.device_id:
             device = device_registry.async_get(entity_entry.device_id)
             if device:
-                dev = devices.setdefault(
-                    device.id,
-                    {
+                dev = devices.get(device.id)
+                if dev is None:
+                    name, manufacturer, model = _device_details(device_registry, device)
+                    dev = devices[device.id] = {
                         "device_id": device.id,
-                        "name": device.name_by_user or device.name or "Unnamed device",
-                        "manufacturer": device.manufacturer,
-                        "model": device.model,
+                        "name": name,
+                        "manufacturer": manufacturer,
+                        "model": model,
                         "entities": [],
                         "record_count": 0,
-                    },
-                )
+                    }
                 dev["entities"].append(row)
                 dev["record_count"] += row["record_count"]
                 continue
