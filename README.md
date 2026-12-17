@@ -1,110 +1,62 @@
-# GUI Recorder
+# Keepwise
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/default)
-[![GitHub release](https://img.shields.io/github/v/release/martinandersen84/gui-recorder)](https://github.com/martinandersen84/gui-recorder/releases)
+**Free Up Space, Not Your Graphs**
 
-A Home Assistant custom component that adds a sidebar panel to manage your `recorder` configuration (which entities get recorded) and database maintenance (purge, repack, stats) — without editing `configuration.yaml`.
+Keepwise is a Home Assistant integration that shows how long Home Assistant keeps history and statistics, how much space that takes, and how small your database could be.
 
-![GUI Recorder overview](images/overview.png)
+> [!NOTE]
+> **Early version (stage 1): read only.** Keepwise reads your recorder database and deletes nothing. Setting durations, exceptions and the nightly cleanup come in the next versions.
 
-> [!WARNING]
-> **Use with care.** Purge operations permanently delete recorder history and cannot be undone. The migration flow modifies `configuration.yaml` directly. Always create a full Home Assistant backup before using maintenance or migration features. The authors take no responsibility for data loss.
+## What it shows
 
-## Features
+- **Forecast:** how big the database will be in one year if nothing changes.
+- **Possible size:** how small it could be with 30 days of raw values and unused data removed.
+- **Current durations:** raw values (`purge_keep_days`) and long-term values (forever).
+- **Space used:** raw values, long-term values and unused data, plus the free space on the Home Assistant disk.
+- **Unused data:** history of entities that no longer exist in Home Assistant.
+- **Database details:** entries, entities with history, empty space in the file, largest entities.
 
-- **Sidebar panel** integrated directly into the Home Assistant navigation bar.
-- **Per-device and per-entity control**: enable or disable recording with a toggle — no YAML editing required.
-- **Database statistics**: total / current / obsolete records, matched exclusions, database size (for SQLite the `.db` + `.db-wal` + `.db-shm` files, for MariaDB/MySQL and PostgreSQL the size the server reports), database location (password masked).
-- **Maintenance actions**:
-  - Purge the database (uses global retention setting).
-  - Purge excluded entities (full history, ignores retention).
-  - Auto-update stats after each purge (optional).
-  - Repack after manual purge (optional).
-  - Restart Home Assistant.
-- **Orphan exclusion detection**: shows entries in `gui_recorder.yaml` that no longer match any entity, with a one-click bulk-remove.
-- **Guided migration**: imports your existing `recorder` configuration from `configuration.yaml` in 3 steps (import → disable old block → activate `!include`).
-- **Cache busting**: the panel JS is served with `?v=VERSION` to prevent stale versions after updates.
+English is the default language. German is included; it is used when Home Assistant is set to German.
 
-## Screenshots
+## Privacy
 
-**Per-device and per-entity control**, with purge actions per row:
-
-![Devices view](images/devices.png)
-
-**Orphan exclusion detection and obsolete record cleanup**:
-
-![Unmatched exclusions and obsolete records](images/exclusions-obsolete.png)
+Keepwise runs completely locally. It sends nothing anywhere: no telemetry, no error reports.
 
 ## Installation
 
-### Via HACS (recommended)
+### Via HACS (custom repository)
 
-GUI Recorder is part of the default HACS catalog — no custom repository needed.
+1. In Home Assistant, open **HACS** → menu (⋮) → **Custom repositories**.
+2. Add `https://github.com/mooonbooot/keepwise-home-assistant` with type **Integration**.
+3. Search for **Keepwise**, download it and restart Home Assistant.
+4. Go to **Settings → Devices & services → Add integration** and add **Keepwise**.
 
-[![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=martinandersen84&repository=gui-recorder&category=integration)
-
-1. Click the button above, or open **HACS → Integrations** and search for **GUI Recorder**, then install it.
-2. Restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration** and choose **GUI Recorder**.
+Keepwise then appears in the sidebar (admins only). The first calculation starts right away; on large databases it can take a few minutes.
 
 ### Manual
 
-1. Copy `custom_components/gui_recorder/` into `<config>/custom_components/gui_recorder/`.
-2. Restart Home Assistant.
-3. **Settings → Devices & services → Add integration → GUI Recorder**.
-
-## Usage
-
-After installing and configuring the integration, a **GUI Recorder** panel appears in the sidebar. From there you can:
-
-- Filter entities by `entity_id`, friendly name, domain, or platform.
-- Toggle recording for entire devices or individual entities.
-- Run database analysis and purges (global, per-device, or per-entity).
-- Import your existing `recorder` config from `configuration.yaml`.
-
-The generated configuration is written to `gui_recorder.yaml`, included from `configuration.yaml` via:
-
-```yaml
-recorder: !include gui_recorder.yaml
-```
-
-The integration writes that file automatically. If you already had a `recorder:` block in `configuration.yaml`, the panel's migration flow guides you through replacing it.
-
-## Uninstalling
-
-Removing the integration doesn't touch your recorder database or delete any data — GUI Recorder only ever reads it. The generated `gui_recorder.yaml` also lives in your config directory, not inside the integration, so it isn't removed either: `recorder: !include gui_recorder.yaml` is plain Home Assistant YAML and keeps working with the integration gone, so your current recording behavior is preserved either way.
-
-To leave `configuration.yaml` clean (recommended), fold `gui_recorder.yaml` back into a plain inline `recorder:` block instead of leaving it pointed at a generated file:
-
-1. Open `gui_recorder.yaml` and copy everything **below** the two `#` comment lines at the top.
-2. In `configuration.yaml`, replace:
-   ```yaml
-   recorder: !include gui_recorder.yaml
-   ```
-   with `recorder:` followed by that copied content, indented one level underneath, e.g.:
-   ```yaml
-   recorder:
-     auto_purge: true
-     auto_repack: true
-     purge_keep_days: 10
-     commit_interval: 5
-     exclude:
-       entities:
-         - sensor.example
-   ```
-3. Remove the integration: **Settings → Devices & services → GUI Recorder → Delete**. For a manual install, also delete `custom_components/gui_recorder/`.
-4. Restart Home Assistant and confirm everything looks right.
-5. Optional cleanup, only after confirming the restart worked: delete `gui_recorder.yaml` and `.storage/gui_recorder.data`. Neither is required — they're harmless if left in place, and `.storage/gui_recorder.data` lets a future reinstall pick up right where you left off.
+Copy `custom_components/keepwise` into the `custom_components` folder of your Home Assistant configuration, restart Home Assistant and add the integration as above.
 
 ## Requirements
 
-- Home Assistant **2024.1.0** or later.
-- Recorder database on **SQLite**, **MariaDB/MySQL** or **PostgreSQL**. A custom `db_url` is carried over by the migration unchanged (a `!secret` or `!env_var` reference stays a reference), and the panel shows it with the password masked.
+- Home Assistant with the built-in SQLite database (MariaDB and PostgreSQL are not supported yet).
 
-## Support
+## How the numbers are calculated
 
-- Issues: https://github.com/martinandersen84/gui-recorder/issues
+Keepwise opens the database file read-only. Sizes per table come from SQLite's `dbstat` (shown as "measured"); if that is not available they are estimated from row counts. Sizes per entity are estimated from the number of entries. The forecast assumes raw values stay at their current duration and long-term values keep growing as in the last 30 days.
+
+## Translations
+
+All texts live in [`translations/keepwise.csv`](translations/keepwise.csv) (one row per text, one column per language). After a change, run:
+
+```bash
+python3 tools/build_translations.py
+```
+
+## Credits
+
+Keepwise started as a fork of [GUI Recorder](https://github.com/martinandersen84/gui-recorder) (copyright ideaalab), released under the MIT License. Thank you!
 
 ## License
 
-[MIT](LICENSE)
+MIT, see [LICENSE](LICENSE).

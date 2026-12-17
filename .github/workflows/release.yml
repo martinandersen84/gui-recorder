@@ -25,15 +25,15 @@ jobs:
           version="${{ steps.version.outputs.version }}"
           version="${version#v}"
           jq --arg v "$version" '.version = $v' \
-            custom_components/gui_recorder/manifest.json > manifest.tmp
-          mv manifest.tmp custom_components/gui_recorder/manifest.json
+            custom_components/keepwise/manifest.json > manifest.tmp
+          mv manifest.tmp custom_components/keepwise/manifest.json
 
       - name: Create zip
         run: |
-          cd custom_components/gui_recorder
-          zip -r "${{ github.workspace }}/gui_recorder.zip" .
+          cd custom_components/keepwise
+          zip -r "${{ github.workspace }}/keepwise.zip" .
 
       - name: Upload zip to release
         uses: softprops/action-gh-release@v2
         with:
-          files: gui_recorder.zip
+          files: keepwise.zip

@@ -1,0 +1,190 @@
+"""Keepwise: see and tune how much history Home Assistant keeps.
+
+Stage 1 only reads the recorder database. Nothing is changed or deleted.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+import shutil
+import time
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
+
+from .analysis import analyze
+from .const import (
+    DOMAIN,
+    PANEL_ELEMENT,
+    PANEL_ICON,
+    PANEL_URL_PATH,
+    STATIC_URL,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+    VERSION,
+)
+
+_LOGGER = logging.getLogger(__name__)
+_FRONTEND_DIR = Path(__file__).parent / "frontend"
+
+
+class KeepwiseData:
+    """Runtime state shared by the websocket commands."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self.store: Store[dict] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self.analysis: dict | None = None
+        self.error: str | None = None
+        self.task: asyncio.Task | None = None
+        self.started_at: float | None = None
+
+    @property
+    def running(self) -> bool:
+        return self.task is not None and not self.task.done()
+
+
+def _recorder(hass: HomeAssistant):
+    from homeassistant.components.recorder import get_instance
+
+    return get_instance(hass)
+
+
+def _sqlite_path(hass: HomeAssistant) -> str | None:
+    """Return the SQLite file path, or None if the recorder uses another database."""
+    instance = _recorder(hass)
+    engine = getattr(instance, "engine", None)
+    if engine is None or engine.dialect.name != "sqlite":
+        return None
+    return engine.url.database
+
+
+def _file_bytes(db_path: str) -> int:
+    total = 0
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            total += Path(db_path + suffix).stat().st_size
+        except OSError:
+            pass
+    return total
+
+
+def _disk(path: str) -> dict:
+    usage = shutil.disk_usage(path)
+    return {"total_bytes": usage.total, "free_bytes": usage.free}
+
+
+async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData) -> None:
+    data.error = None
+    try:
+        db_path = _sqlite_path(hass)
+        if db_path is None:
+            raise RuntimeError("not_sqlite")
+        instance = _recorder(hass)
+        existing = set(hass.states.async_entity_ids()) | set(er.async_get(hass).entities.keys())
+        file_bytes = await hass.async_add_executor_job(_file_bytes, db_path)
+        result = await hass.async_add_executor_job(
+            analyze, db_path, file_bytes, existing, float(instance.keep_days)
+        )
+        data.analysis = result
+        await data.store.async_save(result)
+    except Exception as err:  # noqa: BLE001 - shown in the panel
+        _LOGGER.exception("Keepwise analysis failed")
+        data.error = str(err)
+
+
+def _recorder_settings(hass: HomeAssistant) -> dict:
+    instance = _recorder(hass)
+    return {
+        "keep_days": getattr(instance, "keep_days", None),
+        "auto_purge": getattr(instance, "auto_purge", None),
+        "auto_repack": getattr(instance, "auto_repack", None),
+        "sqlite": _sqlite_path(hass) is not None,
+        "db_path": _sqlite_path(hass),
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): "keepwise/overview"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_overview(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Return the last analysis plus live values (disk, recorder settings)."""
+    data: KeepwiseData = hass.data[DOMAIN]
+    disk = await hass.async_add_executor_job(_disk, hass.config.config_dir)
+    connection.send_result(
+        msg["id"],
+        {
+            "version": VERSION,
+            "running": data.running,
+            "running_since": data.started_at if data.running else None,
+            "error": data.error,
+            "analysis": data.analysis,
+            "disk": disk,
+            "recorder": _recorder_settings(hass),
+        },
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): "keepwise/analyze"})
+@websocket_api.require_admin
+@callback
+def ws_analyze(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Start a new analysis in the background (only one at a time)."""
+    data: KeepwiseData = hass.data[DOMAIN]
+    if not data.running:
+        data.started_at = time.time()
+        data.task = hass.async_create_background_task(
+            _async_run_analysis(hass, data), "keepwise_analysis"
+        )
+    connection.send_result(msg["id"], {"running": True})
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    data = KeepwiseData(hass)
+    data.analysis = await data.store.async_load()
+    hass.data[DOMAIN] = data
+
+    websocket_api.async_register_command(hass, ws_overview)
+    websocket_api.async_register_command(hass, ws_analyze)
+
+    # The static route cannot be registered twice (e.g. after reloading the entry).
+    if not hass.data.get(f"{DOMAIN}_static"):
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False)]
+        )
+        hass.data[f"{DOMAIN}_static"] = True
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL_PATH,
+        webcomponent_name=PANEL_ELEMENT,
+        module_url=f"{STATIC_URL}/keepwise-panel.js?v={VERSION}",
+        sidebar_title="Keepwise",
+        sidebar_icon=PANEL_ICON,
+        require_admin=True,
+        config={},
+    )
+
+    # First start: analyse once so the panel has numbers.
+    if data.analysis is None:
+        data.started_at = time.time()
+        data.task = hass.async_create_background_task(
+            _async_run_analysis(hass, data), "keepwise_analysis"
+        )
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    frontend.async_remove_panel(hass, PANEL_URL_PATH)
+    data: KeepwiseData | None = hass.data.pop(DOMAIN, None)
+    if data is not None and data.running and data.task is not None:
+        data.task.cancel()
+    return True

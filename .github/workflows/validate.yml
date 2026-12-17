@@ -17,6 +17,9 @@ jobs:
         uses: hacs/action@main
         with:
           category: integration
+          # brands, topics and issues only matter for the HACS default list; Keepwise
+          # is installed as a custom repository for now.
+          ignore: brands topics issues
 
   hassfest:
     name: Hassfest validation
