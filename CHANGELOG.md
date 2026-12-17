@@ -7,7 +7,7 @@
 - Save bar with the expected savings; settings are stored, durations are not applied yet.
 - Delete unused data (history of entities that no longer exist):
   - shows when each entity last had data, and marks data used by the energy dashboard or named on a dashboard;
-  - "Select all" leaves out energy statistics, dashboard entities and data from the last 30 days by default;
+  - "Select all" and "Fill in suggestion" leave out energy statistics, dashboard entities and data from the last 30 days by default;
   - checks the last Home Assistant backup and can create one first;
   - blocked while integrations fail to load, while Home Assistant starts, or when the calculation is older than 24 hours;
   - lists what was deleted in a notification and the log.

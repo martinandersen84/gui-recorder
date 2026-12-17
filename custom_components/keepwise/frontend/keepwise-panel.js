@@ -299,6 +299,8 @@ class KeepwisePanel extends HTMLElement {
       this._draft.long_term_days = p.long_term_days;
       this._custom.delete("g|raw_days");
       this._custom.delete("g|long_term_days");
+      // Also pick unused data, but only what "Select all" would pick (the filters stay safe).
+      this._unusedSel = new Set(this._selectable().map((u) => u.entity_id));
       this._message = null;
       this._render();
     } else if (action === "list") {
