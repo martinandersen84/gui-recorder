@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Keepwise",
+        "description": "Fügt Keepwise zur Seitenleiste hinzu. Es zeigt, wie viel Platz dein Verlauf belegt und was du sparen kannst. Diese Version liest die Datenbank nur und löscht nichts."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Keepwise ist bereits eingerichtet."
+    }
+  }
+}

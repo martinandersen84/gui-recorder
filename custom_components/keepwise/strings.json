@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Keepwise",
+        "description": "Adds Keepwise to the sidebar. It shows how much space your history uses and what you can save. This version only reads the database and deletes nothing."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Keepwise is already set up."
+    }
+  }
+}

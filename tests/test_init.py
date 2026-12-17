@@ -1,0 +1,60 @@
+"""Set up Keepwise in a real (test) Home Assistant and call the panel's websocket API."""
+
+from pathlib import Path
+
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.components.recorder.common import async_wait_recording_done
+
+from homeassistant.core import HomeAssistant
+
+pytest.importorskip("hass_frontend")
+
+
+@pytest.fixture
+def recorder_db_url(tmp_path):
+    # Keepwise reads the SQLite file itself, so the test needs a real file.
+    return f"sqlite:///{tmp_path}/home-assistant_v2.db"
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(hass, enable_custom_integrations):
+    # The test harness brings its own custom_components package; add ours to it.
+    import custom_components
+
+    ours = str(Path(__file__).resolve().parent.parent / "custom_components")
+    if ours not in custom_components.__path__:
+        custom_components.__path__.append(ours)
+    yield
+
+
+async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_client) -> None:
+    hass.states.async_set("sensor.outdoor", "5")
+    hass.states.async_set("sensor.outdoor", "6")
+    await async_wait_recording_done(hass)
+
+    entry = MockConfigEntry(domain="keepwise", title="Keepwise")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await hass.data["keepwise"].task  # first analysis runs on setup
+
+    assert "keepwise" in hass.data["frontend_panels"]
+
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "keepwise/overview"})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    result = msg["result"]
+    assert result["error"] is None
+    assert result["recorder"]["sqlite"] is True
+    assert result["analysis"]["state_rows"] >= 2
+    assert result["disk"]["total_bytes"] > 0
+
+    await client.send_json({"id": 2, "type": "keepwise/analyze"})
+    msg = await client.receive_json()
+    assert msg["success"]
+    await hass.data["keepwise"].task
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "keepwise" not in hass.data.get("frontend_panels", {})
