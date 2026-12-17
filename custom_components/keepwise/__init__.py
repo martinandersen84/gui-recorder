@@ -208,6 +208,9 @@ async def ws_save_settings(hass: HomeAssistant, connection, msg: dict[str, Any])
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = KeepwiseData(hass)
     data.analysis = await data.store.async_load()
+    if data.analysis is not None and "entities" not in data.analysis:
+        # Calculated by an older version without per-entity data: calculate again.
+        data.analysis = None
     stored = await data.settings_store.async_load()
     if stored:
         try:
