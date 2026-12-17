@@ -28,7 +28,7 @@ def auto_enable_custom_integrations(hass, enable_custom_integrations):
     yield
 
 
-async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_client) -> None:
+async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_client, hass_storage) -> None:
     hass.states.async_set("sensor.outdoor", "5")
     hass.states.async_set("sensor.outdoor", "6")
     await async_wait_recording_done(hass)
@@ -76,3 +76,10 @@ async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_cl
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert "keepwise" not in hass.data.get("frontend_panels", {})
+
+    # Removing Keepwise deletes its stored analysis and settings.
+    assert "keepwise.analysis" in hass_storage and "keepwise.settings" in hass_storage
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert "keepwise.analysis" not in hass_storage
+    assert "keepwise.settings" not in hass_storage

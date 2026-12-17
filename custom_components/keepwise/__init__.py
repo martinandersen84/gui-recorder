@@ -256,3 +256,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if data is not None and data.running and data.task is not None:
         data.task.cancel()
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the stored analysis and settings when Keepwise is removed."""
+    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()
+    await Store(hass, SETTINGS_VERSION, SETTINGS_KEY).async_remove()
