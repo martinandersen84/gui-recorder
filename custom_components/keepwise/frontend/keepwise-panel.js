@@ -48,6 +48,8 @@ const STYLE = `
   ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
   .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; background: var(--secondary-background-color); font-size: 12px; }
   .ring { display: flex; justify-content: center; }
+  .spin { width: 32px; height: 32px; border-radius: 50%; border: 4px solid var(--divider-color); border-top-color: var(--primary-color); animation: spin 1s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   button.fallback { font: inherit; padding: 6px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-color); cursor: pointer; }
 `;
 
@@ -59,6 +61,12 @@ class KeepwisePanel extends HTMLElement {
     this._helpOpen = false;
     this._detailsOpen = false;
     this._poll = null;
+    this._tick = null;
+    try {
+      this._langChoice = window.localStorage?.getItem("keepwise.lang") || "en";
+    } catch (e) {
+      this._langChoice = "en";
+    }
   }
 
   set hass(hass) {
@@ -76,8 +84,8 @@ class KeepwisePanel extends HTMLElement {
   }
 
   get _lang() {
-    // English is the default; other languages only when a translation exists.
-    const lang = (this._hass?.language || "en").toLowerCase().split("-")[0];
+    // English is the default. German only when chosen with the language button.
+    const lang = this._langChoice || "en";
     return TRANSLATIONS[lang] ? lang : "en";
   }
 
@@ -130,7 +138,7 @@ class KeepwisePanel extends HTMLElement {
     }
     this._render();
     clearTimeout(this._poll);
-    if (this._data?.running) this._poll = setTimeout(() => this._load(), 3000);
+    if (this._data?.running) this._poll = setTimeout(() => this._load(), 2000);
   }
 
   async _recalculate() {
@@ -147,11 +155,20 @@ class KeepwisePanel extends HTMLElement {
       this._render();
     } else if (action === "recalculate") {
       this._recalculate();
+    } else if (action === "language") {
+      this._langChoice = this._lang === "en" ? "de" : "en";
+      try {
+        window.localStorage?.setItem("keepwise.lang", this._langChoice);
+      } catch (e) {
+        /* ignore */
+      }
+      this._render();
     }
   }
 
   disconnectedCallback() {
     clearTimeout(this._poll);
+    clearInterval(this._tick);
   }
 
   _button(label, action, extra = "") {
@@ -185,7 +202,10 @@ class KeepwisePanel extends HTMLElement {
           <h1>${esc(this._t("app.tagline"))}</h1>
           <div class="muted">${esc(this._t("app.description"))}</div>
         </div>
-        ${this._button(this._t("help.button"), "help")}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${this._button(this._t("help.button"), "help")}
+          ${this._button(this._t("language.switch"), "language")}
+        </div>
       </div>`);
 
     if (this._helpOpen) parts.push(this._helpCard());
@@ -193,12 +213,24 @@ class KeepwisePanel extends HTMLElement {
     if (rec.sqlite === false) parts.push(this._alert("warning", this._t("error.not_sqlite")));
     if (d.error && d.error !== "not_sqlite") parts.push(this._alert("error", this._t("error.failed", { error: d.error })));
 
-    if (!a) {
-      if (d.running) parts.push(this._alert("info", this._t("details.first_run")));
-    } else {
+    if (d.running) parts.push(this._progressCard(d, !a));
+    if (a) {
       parts.push(`<div class="row">${this._forecastCard(a)}${this._possibleCard(a)}</div>`);
       parts.push(`<div class="row">${this._durationsCard(a, rec)}${this._spaceCard(a, d)}</div>`);
       parts.push(this._unusedCard(a));
+    }
+
+    clearInterval(this._tick);
+    this._tick = null;
+    if (d.running && d.running_since) {
+      // Count the elapsed time locally between polls; the server sends its own clock.
+      const startLocal = Date.now() / 1000 - (d.now - d.running_since);
+      const update = () => {
+        const el = this.shadowRoot.querySelector("#elapsed");
+        if (el) el.textContent = this._t("progress.elapsed", { time: this._clock(Date.now() / 1000 - startLocal) });
+      };
+      this._tick = setInterval(update, 1000);
+      queueMicrotask(update);
     }
 
     this.shadowRoot.innerHTML = `
@@ -215,6 +247,41 @@ class KeepwisePanel extends HTMLElement {
       exp.addEventListener("expanded-changed", (e) => (this._detailsOpen = e.detail.expanded));
       exp.addEventListener("toggle", () => (this._detailsOpen = exp.open));
     }
+  }
+
+  _clock(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    const m = Math.floor(s / 60);
+    return `${m}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  _spinner() {
+    if (customElements.get("ha-spinner")) return `<ha-spinner size="medium"></ha-spinner>`;
+    if (customElements.get("ha-circular-progress")) return `<ha-circular-progress indeterminate size="medium"></ha-circular-progress>`;
+    return `<span class="spin" aria-hidden="true"></span>`;
+  }
+
+  _progressCard(d, firstRun) {
+    const steps = d.steps || [];
+    const index = steps.indexOf(d.step);
+    const stepText = index < 0
+      ? this._t("progress.starting")
+      : this._t("progress.step", { current: index + 1, total: steps.length, name: this._t(`progress.${d.step}`) });
+    return `
+      <ha-card>
+        <div class="content" role="status" aria-live="polite">
+          <div style="display:flex;align-items:center;gap:16px">
+            ${this._spinner()}
+            <div>
+              <div><b>${esc(firstRun ? this._t("details.first_run") : this._t("details.calculating"))}</b></div>
+              <div>${esc(stepText)}</div>
+              <div class="muted" id="elapsed"></div>
+            </div>
+          </div>
+          <progress max="${steps.length || 1}" value="${Math.max(0, index) + 0.5}" style="width:100%"></progress>
+          <div class="muted">${esc(this._t("progress.can_close"))}</div>
+        </div>
+      </ha-card>`;
   }
 
   _helpCard() {
@@ -404,9 +471,7 @@ class KeepwisePanel extends HTMLElement {
     const largest = (a.largest || [])
       .map((e) => `<tr><td><span class="mono">${esc(e.entity_id)}</span><br><span class="muted">${esc(this._t("unused.entries", { count: fmtNum(e.state_rows + e.stat_rows, lang) }))}</span></td><td class="num">${esc(this._bytes(e.bytes))}</td></tr>`)
       .join("");
-    const status = d.running
-      ? `<div class="muted">${esc(this._t("details.calculating"))}</div>`
-      : `<div class="muted">${esc(this._t("details.calculated", { date: this._date(a.generated_at) }))}</div>`;
+    const status = `<div class="muted">${esc(this._t("details.calculated", { date: this._date(a.generated_at) }))}</div>`;
     const body = `
       ${table}
       ${largest ? `<b>${esc(this._t("details.largest"))}</b><table>${largest}</table>` : ""}

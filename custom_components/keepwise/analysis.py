@@ -6,7 +6,7 @@ It opens its own read-only connection and never writes to the database.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 import sqlite3
 import time
@@ -38,6 +38,9 @@ _FALLBACK_ROW_BYTES = {
 }
 
 SECONDS_PER_DAY = 86400
+
+# Steps of an analysis, in order, as reported to the progress callback.
+STEPS = ("sizes", "entities", "statistics", "forecast")
 SUGGESTED_RAW_DAYS = 30
 
 
@@ -143,12 +146,16 @@ def analyze(
     existing_entity_ids: set[str],
     keep_days: float,
     now: float | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> dict:
     """Analyse the database and return plain numbers for the panel.
 
     file_bytes is the size of the .db file plus its -wal and -shm files.
     existing_entity_ids are all entity ids Home Assistant still knows.
+    progress, if given, is called with the name of each step as it starts
+    (see STEPS); it runs in the calling thread.
     """
+    step = progress or (lambda _name: None)
     now = time.time() if now is None else now
     started = time.monotonic()
     con = _open_read_only(db_path)
@@ -159,8 +166,11 @@ def analyze(
         free_in_file = free_pages * page_size
         used_bytes = max(0, page_count - free_pages) * page_size
 
+        step("sizes")
         sizes = _table_sizes(con, used_bytes)
+        step("entities")
         state_rows = _rows_per_entity(con)
+        step("statistics")
         stat_rows = _statistics_rows_per_id(con)
 
         oldest_state = _scalar(con, "SELECT MIN(last_updated_ts) FROM states") if _has_table(con, "states") else None
@@ -173,6 +183,7 @@ def analyze(
     finally:
         con.close()
 
+    step("forecast")
     by_table = sizes.by_table
     raw_bytes = _sum(by_table, RAW_TABLES)
     long_term_bytes = _sum(by_table, LONG_TERM_TABLES)

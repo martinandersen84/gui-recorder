@@ -216,7 +216,16 @@ export const TRANSLATIONS = {
   "unused.delete_later": "Deleting is not possible in this version yet.",
   "error.not_sqlite": "Keepwise currently supports only Home Assistant's built-in SQLite database.",
   "error.failed": "The calculation failed: {error}",
-  "global.no_longterm_hint_short": "Switches, door and window sensors, persons and text sensors have no long-term values. Only the duration for raw values applies to them."
+  "global.no_longterm_hint_short": "Switches, door and window sensors, persons and text sensors have no long-term values. Only the duration for raw values applies to them.",
+  "language.switch": "Deutsch",
+  "progress.step": "Step {current} of {total}: {name}",
+  "progress.starting": "Starting…",
+  "progress.sizes": "Measuring the tables",
+  "progress.entities": "Counting entries per entity",
+  "progress.statistics": "Counting long-term values",
+  "progress.forecast": "Calculating the forecast",
+  "progress.elapsed": "Running for {time}",
+  "progress.can_close": "You can close this page. The calculation keeps running in Home Assistant."
  },
  "de": {
   "app.name": "Keepwise",
@@ -434,6 +443,15 @@ export const TRANSLATIONS = {
   "unused.delete_later": "Löschen ist in dieser Version noch nicht möglich.",
   "error.not_sqlite": "Keepwise unterstützt im Moment nur die eingebaute SQLite-Datenbank von Home Assistant.",
   "error.failed": "Die Berechnung ist fehlgeschlagen: {error}",
-  "global.no_longterm_hint_short": "Schalter, Tür- und Fensterkontakte, Personen und Text-Sensoren haben keine Langzeitwerte. Für sie gilt nur die Dauer der genauen Werte."
+  "global.no_longterm_hint_short": "Schalter, Tür- und Fensterkontakte, Personen und Text-Sensoren haben keine Langzeitwerte. Für sie gilt nur die Dauer der genauen Werte.",
+  "language.switch": "English",
+  "progress.step": "Schritt {current} von {total}: {name}",
+  "progress.starting": "Startet …",
+  "progress.sizes": "Tabellen vermessen",
+  "progress.entities": "Einträge je Entität zählen",
+  "progress.statistics": "Langzeitwerte zählen",
+  "progress.forecast": "Prognose berechnen",
+  "progress.elapsed": "Läuft seit {time}",
+  "progress.can_close": "Du kannst diese Seite schließen. Die Berechnung läuft in Home Assistant weiter."
  }
 };

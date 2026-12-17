@@ -16,7 +16,7 @@ Keepwise is a Home Assistant integration that shows how long Home Assistant keep
 - **Unused data:** history of entities that no longer exist in Home Assistant.
 - **Database details:** entries, entities with history, empty space in the file, largest entities.
 
-English is the default language. German is included; it is used when Home Assistant is set to German.
+The panel is in English. A German version can be switched on with the language button in the header; the choice is remembered in the browser.
 
 ## Privacy
 
@@ -31,7 +31,7 @@ Keepwise runs completely locally. It sends nothing anywhere: no telemetry, no er
 3. Search for **Keepwise**, download it and restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration** and add **Keepwise**.
 
-Keepwise then appears in the sidebar (admins only). The first calculation starts right away; on large databases it can take a few minutes.
+Keepwise then appears in the sidebar (admins only). The first calculation starts right away; on large databases it can take a few minutes. The panel shows a spinner, the current step and the elapsed time. You can close the page meanwhile: the calculation runs in Home Assistant.
 
 ### Manual
 

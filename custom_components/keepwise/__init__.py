@@ -6,6 +6,7 @@ Stage 1 only reads the recorder database. Nothing is changed or deleted.
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 import logging
 from pathlib import Path
 import shutil
@@ -21,7 +22,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .analysis import analyze
+from .analysis import STEPS, analyze
 from .const import (
     DOMAIN,
     PANEL_ELEMENT,
@@ -47,6 +48,7 @@ class KeepwiseData:
         self.error: str | None = None
         self.task: asyncio.Task | None = None
         self.started_at: float | None = None
+        self.step: str | None = None
 
     @property
     def running(self) -> bool:
@@ -85,6 +87,7 @@ def _disk(path: str) -> dict:
 
 async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData) -> None:
     data.error = None
+    data.step = None
     try:
         db_path = _sqlite_path(hass)
         if db_path is None:
@@ -92,8 +95,11 @@ async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData) -> None:
         instance = _recorder(hass)
         existing = set(hass.states.async_entity_ids()) | set(er.async_get(hass).entities.keys())
         file_bytes = await hass.async_add_executor_job(_file_bytes, db_path)
+        def _progress(name: str) -> None:
+            data.step = name
+
         result = await hass.async_add_executor_job(
-            analyze, db_path, file_bytes, existing, float(instance.keep_days)
+            partial(analyze, db_path, file_bytes, existing, float(instance.keep_days), progress=_progress)
         )
         data.analysis = result
         await data.store.async_save(result)
@@ -126,6 +132,9 @@ async def ws_overview(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
             "version": VERSION,
             "running": data.running,
             "running_since": data.started_at if data.running else None,
+            "step": data.step if data.running else None,
+            "steps": list(STEPS),
+            "now": time.time(),
             "error": data.error,
             "analysis": data.analysis,
             "disk": disk,

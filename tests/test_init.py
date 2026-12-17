@@ -50,6 +50,8 @@ async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_cl
     assert result["recorder"]["sqlite"] is True
     assert result["analysis"]["state_rows"] >= 2
     assert result["disk"]["total_bytes"] > 0
+    assert result["steps"] == ["sizes", "entities", "statistics", "forecast"]
+    assert result["running"] is False and result["step"] is None
 
     await client.send_json({"id": 2, "type": "keepwise/analyze"})
     msg = await client.receive_json()

@@ -93,3 +93,11 @@ def test_never_writes(tmp_path):
     time.sleep(0.01)
     analysis.analyze(str(db), db.stat().st_size, set(), 90.0, now=NOW)
     assert db.stat().st_mtime_ns == before
+
+
+def test_progress_steps(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    seen = []
+    analysis.analyze(str(db), db.stat().st_size, set(), 90.0, now=NOW, progress=seen.append)
+    assert tuple(seen) == analysis.STEPS

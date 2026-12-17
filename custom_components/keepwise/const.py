@@ -1,7 +1,7 @@
 """Constants for Keepwise."""
 
 DOMAIN = "keepwise"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 PANEL_URL_PATH = "keepwise"
 PANEL_ICON = "mdi:database-clock"
