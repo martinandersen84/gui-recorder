@@ -10,11 +10,13 @@ Keepwise is a Home Assistant integration that shows how long Home Assistant keep
 ## What it does
 
 - **Possible size:** how small the database could be with 30 days of raw values, 3 years of long-term values and unused data removed. One click fills in these durations.
-- **Durations:** set how long raw values and long-term values are kept, globally and as exceptions for entities, devices, areas or labels. The save bar shows the expected savings. Durations are stored but not applied yet.
+- **Durations:** set how long raw values and long-term values are kept, globally and as exceptions for entities, devices, areas or labels. The save bar shows the expected savings. **Save only** applies them in the nightly cleanup; **Apply and clean up** applies them right away and first asks whether all exceptions are in place.
 - **Space used:** raw values, long-term values and unused data, plus the free space on the Home Assistant disk.
 - **Unused data:** history of entities that no longer exist in Home Assistant, with the date of their last data. Data the energy dashboard uses or that is named on a dashboard is marked and left out of "Select all". Deleting asks for confirmation and offers to create a Home Assistant backup first.
 - **Database details:** entries, entities with history, empty space in the file, largest entities.
-- A warning if Home Assistant's automatic cleanup (`auto_purge`) is switched off.
+- **Nightly cleanup** (around 4:30): deletes raw and long-term values older than their duration. The panel shows the last cleanup and how much it freed.
+- **Shrink file now:** after a big cleanup the file keeps empty space until Home Assistant repacks it (monthly). Keepwise repacks right away after a big cleanup if there is enough free disk space, and offers a button in the details.
+- Warnings if Home Assistant's automatic cleanup (`auto_purge`) or repack (`auto_repack`) is switched off, or if the nightly cleanup is off.
 
 The panel is in English. A German version can be switched on with the language button in the header; the choice is remembered in the browser.
 
@@ -61,6 +63,23 @@ Keepwise uses Home Assistant's own tools: `recorder.purge_entities` for raw valu
 - energy dashboard statistics are only deleted when you select them yourself.
 
 What was deleted is listed in a notification and in the log. If backups are set up, Keepwise checks the age of the last backup that includes the database and can create one first (`backup.create_automatic`).
+
+### Applying durations
+
+- **Raw values:** Home Assistant keeps all raw values for `purge_keep_days`. Keepwise sets it to the longest raw duration (the global value or the longest exception), so Home Assistant's own purge never deletes what an exception keeps longer. Entities with a shorter duration are cleaned up by Keepwise every night with the recorder's purge.
+- **Long-term values:** Home Assistant keeps them forever and has no setting for it. If you choose a duration, Keepwise deletes older long-term values every night with a task inside the recorder, in small batches.
+
+### The recorder settings file
+
+Home Assistant reads `purge_keep_days` only from YAML. On its first start Keepwise moves the `recorder:` section of `configuration.yaml` into its own file and replaces it with one line:
+
+```yaml
+recorder: !include keepwise_recorder.yaml
+```
+
+All your recorder options, comments and `!secret` references are moved over unchanged. This also works when the section is an `!include` of another app's file (for example GUI Recorder's `gui_recorder.yaml`) or when there is no section yet. Before changing anything Keepwise saves `configuration.yaml.keepwise-backup` and runs Home Assistant's configuration check afterwards; if the check fails, it puts the old file back. Packages and other unusual setups are left alone; the panel then shows the line to set yourself.
+
+From then on Keepwise only changes the `purge_keep_days` line. Home Assistant reads it at startup, so after a change the panel and Repairs ask for a restart. If you used GUI Recorder before, you can uninstall it afterwards.
 
 ## Feedback
 

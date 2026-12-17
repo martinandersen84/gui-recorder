@@ -30,6 +30,14 @@ def auto_enable_custom_integrations(hass, enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+def own_config_dir(hass, tmp_path):
+    # Keepwise reads and writes files in the config folder; use a fresh one per test.
+    hass.config.config_dir = str(tmp_path / "config")
+    (tmp_path / "config").mkdir()
+    yield
+
+
 async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_client, hass_storage) -> None:
     hass.states.async_set("sensor.outdoor", "5")
     hass.states.async_set("sensor.outdoor", "6")
@@ -187,7 +195,7 @@ async def test_diagnostics(recorder_mock, hass: HomeAssistant) -> None:
     from custom_components.keepwise.diagnostics import async_get_config_entry_diagnostics
 
     result = await async_get_config_entry_diagnostics(hass, entry)
-    assert result["version"] == "0.4.0"
+    assert result["version"] == "0.5.0"
     assert "entities" not in result["analysis"] and "unused" not in result["analysis"]
     assert "db_path" not in result["recorder"]
 
@@ -206,3 +214,77 @@ def test_energy_statistic_ids_are_collected() -> None:
     found: set[str] = set()
     _statistic_ids(prefs, found)
     assert found == {"sensor.meter_in", "sensor.meter_out", "sensor.gas", "sensor.fridge"}
+
+
+async def test_take_over_and_apply(recorder_mock, hass: HomeAssistant, hass_ws_client) -> None:
+    import time
+
+    from homeassistant.components.recorder.models import StatisticMeanType
+    from homeassistant.components.recorder.statistics import async_import_statistics
+    from homeassistant.helpers import issue_registry as ir
+    from homeassistant.util import dt as dt_util
+
+    config_dir = Path(hass.config.config_dir)
+    (config_dir / "configuration.yaml").write_text("recorder:\n  purge_keep_days: 10\n")
+
+    hass.states.async_set("sensor.cpu", "1")
+    hass.states.async_set("sensor.outdoor", "2")
+    start = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    for statistic_id in ("sensor.cpu", "sensor.outdoor"):
+        async_import_statistics(
+            hass,
+            {"source": "recorder", "statistic_id": statistic_id, "name": None, "unit_of_measurement": "°C", "unit_class": "temperature",
+             "has_mean": True, "mean_type": StatisticMeanType.ARITHMETIC, "has_sum": False},
+            [{"start": start - dt_util.dt.timedelta(days=days), "mean": 1.0} for days in (1, 40, 400)],
+        )
+    await async_wait_recording_done(hass)
+
+    entry = MockConfigEntry(domain="keepwise", title="Keepwise")
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.keepwise._async_config_errors", return_value=[]
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    data = entry.runtime_data
+    await data.task
+    assert data.config_state == "managed"
+    assert (config_dir / "configuration.yaml").read_text() == "recorder: !include keepwise_recorder.yaml\n"
+
+    # Raw values for 30 days need purge_keep_days 30: written, restart needed.
+    client = await hass_ws_client(hass)
+    settings = {"raw_days": 10, "long_term_days": 30, "nightly": True,
+                "exceptions": [{"kind": "entity", "id": "sensor.outdoor", "raw_days": 30, "long_term_days": 0}]}
+    await client.send_json({"id": 1, "type": "keepwise/settings/save", "settings": settings, "apply": True})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["restart_needed"] is True and msg["result"]["applying"] is True
+    assert "purge_keep_days: 30" in (config_dir / "keepwise_recorder.yaml").read_text()
+    assert ir.async_get(hass).async_get_issue("keepwise", "restart_required")
+    await data.task
+    await async_wait_recording_done(hass)
+
+    assert data.error is None, data.error
+    summary = data.last_cleanup
+    assert summary["long_term_entities"] == 1  # sensor.cpu; sensor.outdoor is kept forever
+    assert summary["long_term_rows"] == 2  # 40 and 400 days old
+
+    def _left() -> dict:
+        import sqlite3
+
+        con = sqlite3.connect(hass.data["recorder_instance"].db_url.removeprefix("sqlite:///"))
+        rows = con.execute(
+            "SELECT m.statistic_id, count(*) FROM statistics s JOIN statistics_meta m ON m.id = s.metadata_id "
+            "GROUP BY m.statistic_id"
+        ).fetchall()
+        con.close()
+        return dict(rows)
+
+    assert await hass.async_add_executor_job(_left) == {"sensor.cpu": 1, "sensor.outdoor": 3}
+
+    await client.send_json({"id": 2, "type": "keepwise/overview"})
+    msg = await client.receive_json()
+    result = msg["result"]
+    assert result["config"]["state"] == "managed"
+    assert result["required_keep_days"] == 30 and result["restart_needed"] is True
+    assert result["last_cleanup"]["finished_at"] <= time.time()

@@ -1,8 +1,10 @@
 """Keepwise: see and tune how much history Home Assistant keeps.
 
 Reads the recorder database to show what takes space, stores durations and
-exceptions, and deletes unused data (history of entities that no longer exist)
-on request, using Home Assistant's own recorder tools.
+exceptions, applies them every night, and deletes unused data (history of entities
+that no longer exist) on request. Raw values are deleted with Home Assistant's own
+recorder tools; long-term values, which Home Assistant keeps forever, are cut by a
+task inside the recorder. purge_keep_days is managed in keepwise_recorder.yaml.
 """
 
 from __future__ import annotations
@@ -21,14 +23,16 @@ from homeassistant.components import frontend, panel_custom, persistent_notifica
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import CoreState, HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from . import recorder_access
+from . import recorder_access, recorder_config
 from .analysis import FORMAT_VERSION, STEPS, Analysis, analyze, count_states
+from .cleanup import async_cleanup, async_repack
 from .const import (
     ANALYSIS_MAX_AGE,
     DELETE_TIMEOUT,
@@ -36,11 +40,14 @@ from .const import (
     PANEL_ELEMENT,
     PANEL_ICON,
     PANEL_URL_PATH,
+    NIGHTLY_HOUR,
+    NIGHTLY_MINUTE,
+    STATE_KEY,
     STATIC_URL,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .settings import SETTINGS_KEY, SETTINGS_VERSION, default_settings, validate_settings
+from .settings import SETTINGS_KEY, SETTINGS_VERSION, default_settings, longest_raw_days, validate_settings
 from .usage import dashboard_entity_ids, energy_statistic_ids, existing_entity_ids, failing_integrations
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,6 +74,12 @@ class KeepwiseData:
         self.settings_store: Store[dict] = Store(hass, SETTINGS_VERSION, SETTINGS_KEY)
         self.settings: dict = default_settings()
         self.settings_saved = False
+        self.state_store: Store[dict] = Store(hass, STORAGE_VERSION, STATE_KEY)
+        self.last_cleanup: dict | None = None
+        # Recorder settings in configuration.yaml: "managed", "manual" or None (not checked yet).
+        self.config_state: str | None = None
+        self.config_reason = ""
+        self.required_keep_days: int | None = None
 
     @property
     def running(self) -> bool:
@@ -92,6 +105,73 @@ def _data(hass: HomeAssistant) -> KeepwiseData | None:
 def _disk(path: str) -> dict:
     usage = shutil.disk_usage(path)
     return {"total_bytes": usage.total, "free_bytes": usage.free}
+
+
+# ----- Recorder settings in configuration.yaml -----
+
+
+async def _async_config_errors(hass: HomeAssistant) -> list[str]:
+    from homeassistant.helpers.check_config import async_check_ha_config_file  # noqa: PLC0415
+
+    result = await async_check_ha_config_file(hass)
+    return [str(err) for err in result.errors]
+
+
+async def _async_take_over_config(hass: HomeAssistant, data: KeepwiseData) -> None:
+    """Point the recorder section to keepwise_recorder.yaml (once), safely."""
+    config_dir = hass.config.config_dir
+    if await hass.async_add_executor_job(recorder_config.is_managed, config_dir):
+        data.config_state = "managed"
+    elif await _async_config_errors(hass):
+        data.config_state, data.config_reason = "manual", "configuration.yaml has errors"
+    else:
+        result = await hass.async_add_executor_job(
+            recorder_config.take_over, config_dir, recorder_access.keep_days(hass)
+        )
+        if result.state == "taken_over":
+            if errors := await _async_config_errors(hass):
+                await hass.async_add_executor_job(recorder_config.undo_take_over, config_dir)
+                data.config_state, data.config_reason = "manual", f"check failed: {errors[0]}"
+            else:
+                _LOGGER.info("Keepwise now manages the recorder settings (from %s)", result.source)
+                data.config_state = "managed"
+        else:
+            data.config_state, data.config_reason = result.state, result.reason
+    if data.config_state == "manual":
+        _LOGGER.warning("Keepwise cannot manage the recorder settings: %s", data.config_reason)
+    await _async_sync_keep_days(hass, data)
+
+
+async def _async_sync_keep_days(hass: HomeAssistant, data: KeepwiseData) -> None:
+    """Write purge_keep_days = longest raw duration; flag a restart if it is not active yet."""
+    if not data.settings_saved:
+        data.required_keep_days = None
+    else:
+        data.required_keep_days = recorder_config.required_keep_days([longest_raw_days(data.settings)])
+        if data.config_state == "managed":
+            await hass.async_add_executor_job(
+                recorder_config.write_keep_days, hass.config.config_dir, data.required_keep_days
+            )
+    running = recorder_access.keep_days(hass)
+    needed = data.required_keep_days
+    if needed is not None and running is not None and int(running) != needed:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            "restart_required" if data.config_state == "managed" else "keep_days_manual",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="restart_required" if data.config_state == "managed" else "keep_days_manual",
+            translation_placeholders={"days": str(needed), "current": str(int(running))},
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, "restart_required")
+        ir.async_delete_issue(hass, DOMAIN, "keep_days_manual")
+
+
+def _restart_needed(hass: HomeAssistant, data: KeepwiseData) -> bool:
+    running = recorder_access.keep_days(hass)
+    return data.required_keep_days is not None and running is not None and int(running) != data.required_keep_days
 
 
 # ----- Analysis -----
@@ -150,7 +230,7 @@ async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData, exact: bo
 
 
 async def _async_delete_unused(
-    hass: HomeAssistant, data: KeepwiseData, entity_ids: list[str], backup: bool
+    hass: HomeAssistant, data: KeepwiseData, entity_ids: list[str], backup: bool, then_cleanup: bool = False
 ) -> None:
     """Optionally back up, delete all history of entities that no longer exist, calculate again.
 
@@ -199,10 +279,44 @@ async def _async_delete_unused(
         title="Keepwise: unused data deleted",
         notification_id="keepwise_deleted",
     )
-    await _async_run_analysis(hass, data)
+    if then_cleanup:
+        # Apply the new durations right after; it calculates again at the end.
+        await _async_cleanup_job(hass, data)
+    else:
+        await _async_run_analysis(hass, data)
     if left:
         _LOGGER.warning("Keepwise: %d raw entries were not deleted within the time limit", left)
         data.error = f"delete_incomplete:{left}"
+
+
+# ----- Applying durations -----
+
+
+async def _async_cleanup_job(hass: HomeAssistant, data: KeepwiseData, backup: bool = False) -> None:
+    """Optionally back up, apply durations and exceptions, then calculate again."""
+    data.steps = (["backup"] if backup else []) + ["cleanup", *STEPS]
+    try:
+        await _async_wait_for_recorder(hass)
+        if backup:
+            data.step = "backup"
+            await hass.services.async_call("backup", "create_automatic", blocking=True)
+        data.step = "cleanup"
+        data.fraction = 0.0
+
+        def _progress(fraction: float) -> None:
+            data.fraction = fraction
+
+        summary = await async_cleanup(hass, data.settings, data.analysis, _progress)
+    except Exception as err:  # noqa: BLE001 - shown in the panel
+        _LOGGER.exception("Keepwise cleanup failed")
+        data.error = str(err)
+        data.last_cleanup = {"finished_at": time.time(), "error": str(err)}
+        await data.state_store.async_save({"last_cleanup": data.last_cleanup})
+        return
+    data.last_cleanup = summary
+    await data.state_store.async_save({"last_cleanup": summary})
+    data.started_at = time.time()
+    await _async_run_analysis(hass, data)
 
 
 # ----- Websocket commands -----
@@ -250,6 +364,11 @@ async def ws_overview(hass: HomeAssistant, connection: websocket_api.ActiveConne
             "settings": _current_settings(hass, data),
             "settings_saved": data.settings_saved,
             "recorder": recorder_access.settings(hass),
+            "config": {"state": data.config_state, "reason": data.config_reason, "file": recorder_config.MANAGED_FILE},
+            "required_keep_days": data.required_keep_days,
+            "restart_needed": _restart_needed(hass, data),
+            "last_cleanup": data.last_cleanup,
+            "nightly_at": f"{NIGHTLY_HOUR:02d}:{NIGHTLY_MINUTE:02d}",
         },
     )
 
@@ -286,6 +405,7 @@ def ws_analyze(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
         vol.Required("entity_ids"): [str],
         vol.Optional("include_energy", default=False): bool,
         vol.Optional("backup", default=False): bool,
+        vol.Optional("then_cleanup", default=False): bool,
     }
 )
 @websocket_api.require_admin
@@ -323,17 +443,24 @@ async def ws_delete_unused(
     if not entity_ids:
         connection.send_error(msg["id"], "nothing_to_delete", "None of these entities can be deleted")
         return
-    data.start(hass, _async_delete_unused(hass, data, entity_ids, msg["backup"]), "keepwise_delete_unused")
+    data.start(hass, _async_delete_unused(hass, data, entity_ids, msg["backup"], msg["then_cleanup"]), "keepwise_delete_unused")
     connection.send_result(msg["id"], {"entity_ids": entity_ids})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "keepwise/settings/save", vol.Required("settings"): dict})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "keepwise/settings/save",
+        vol.Required("settings"): dict,
+        vol.Optional("apply", default=False): bool,
+        vol.Optional("backup", default=False): bool,
+    }
+)
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_save_settings(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Save durations and exceptions. They are not applied yet (nightly cleanup comes later)."""
+    """Save durations and exceptions; with apply, clean up right away (else at night)."""
     if (data := _data(hass)) is None:
         connection.send_error(msg["id"], "not_loaded", "Keepwise is not loaded")
         return
@@ -342,10 +469,43 @@ async def ws_save_settings(
     except vol.Invalid as err:
         connection.send_error(msg["id"], "invalid_settings", str(err))
         return
+    if msg["apply"] and data.running:
+        connection.send_error(msg["id"], "busy", "Keepwise is already working")
+        return
+    if msg["backup"] and "backup" not in hass.config.components:
+        connection.send_error(msg["id"], "no_backup", "The backup integration is not loaded")
+        return
     data.settings = settings
     data.settings_saved = True
     await data.settings_store.async_save(settings)
-    connection.send_result(msg["id"], {"settings": settings})
+    await _async_sync_keep_days(hass, data)
+    if msg["apply"]:
+        data.start(hass, _async_cleanup_job(hass, data, msg.get("backup", False)), "keepwise_cleanup")
+    connection.send_result(
+        msg["id"],
+        {
+            "settings": settings,
+            "restart_needed": _restart_needed(hass, data),
+            "required_keep_days": data.required_keep_days,
+            "applying": msg["apply"],
+        },
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): "keepwise/repack"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_repack(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Shrink the database file now (if there is room for the rewritten copy)."""
+    if (data := _data(hass)) is None:
+        connection.send_error(msg["id"], "not_loaded", "Keepwise is not loaded")
+        return
+    analysis = data.analysis or {}
+    expected = max(0, analysis.get("used_bytes", 0) - analysis.get("free_in_file_bytes", 0))
+    if not await async_repack(hass, expected):
+        connection.send_error(msg["id"], "no_space", "Not enough free space to shrink the file")
+        return
+    connection.send_result(msg["id"], {"started": True})
 
 
 # ----- Setup -----
@@ -353,7 +513,7 @@ async def ws_save_settings(
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register what lives as long as Home Assistant runs: commands and files."""
-    for command in (ws_overview, ws_progress, ws_analyze, ws_save_settings, ws_delete_unused):
+    for command in (ws_overview, ws_progress, ws_analyze, ws_save_settings, ws_delete_unused, ws_repack):
         websocket_api.async_register_command(hass, command)
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False)]
@@ -375,6 +535,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KeepwiseConfigEntry) -> 
             data.settings_saved = True
         except vol.Invalid:
             _LOGGER.warning("Keepwise settings could not be read, using defaults")
+    if stored_state := await data.state_store.async_load():
+        data.last_cleanup = stored_state.get("last_cleanup")
     entry.runtime_data = data
 
     await panel_custom.async_register_panel(
@@ -388,17 +550,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: KeepwiseConfigEntry) -> 
         config={},
     )
 
-    # First start: analyse once so the panel has numbers. Not while Home Assistant
+    # After Home Assistant has started: take over the recorder settings and, on the
+    # first start, analyse once so the panel has numbers. Not while Home Assistant
     # starts: the recorder is busy then, and entities that are not loaded yet
     # would look unused.
-    if data.analysis is None:
+    @callback
+    def _after_start(_hass: HomeAssistant) -> None:
+        entry.async_create_background_task(hass, _async_take_over_config(hass, data), "keepwise_config")
+        if data.analysis is None and not data.running:
+            data.start(hass, _async_run_analysis(hass, data), "keepwise_analysis")
 
-        @callback
-        def _start(_hass: HomeAssistant) -> None:
-            if not data.running:
-                data.start(hass, _async_run_analysis(hass, data), "keepwise_analysis")
+    entry.async_on_unload(async_at_started(hass, _after_start))
 
-        entry.async_on_unload(async_at_started(hass, _start))
+    @callback
+    def _nightly(_now: Any) -> None:
+        if data.settings_saved and data.settings.get("nightly") and not data.running:
+            data.start(hass, _async_cleanup_job(hass, data), "keepwise_cleanup")
+
+    entry.async_on_unload(
+        async_track_time_change(hass, _nightly, hour=NIGHTLY_HOUR, minute=NIGHTLY_MINUTE, second=0)
+    )
     return True
 
 
@@ -414,3 +585,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Delete the stored analysis and settings when Keepwise is removed."""
     await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()
     await Store(hass, SETTINGS_VERSION, SETTINGS_KEY).async_remove()
+    await Store(hass, STORAGE_VERSION, STATE_KEY).async_remove()
+    ir.async_delete_issue(hass, DOMAIN, "restart_required")
+    ir.async_delete_issue(hass, DOMAIN, "keep_days_manual")

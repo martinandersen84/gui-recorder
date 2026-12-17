@@ -53,3 +53,41 @@ def validate_settings(value: dict) -> dict:
             unique.append(exc)
     settings["exceptions"] = unique
     return settings
+
+
+# ----- Which duration applies to an entity (same rules as the panel's model.js) -----
+
+
+def _longer(a: float, b: float) -> float:
+    """Long-term 0 means forever, which is longer than any number of days."""
+    return 0.0 if a == 0 or b == 0 else max(a, b)
+
+
+def effective(entity_id: str, field: str, settings: dict, groups: dict) -> float:
+    """Duration for one entity: its own exception, then device, area, label, global.
+
+    groups is {"device": id | None, "area": id | None, "labels": [ids]} for the entity.
+    Of several labels, the longest duration wins.
+    """
+    index = settings.get("_index")
+    if index is None:
+        index = {(e["kind"], e["id"]): e for e in settings.get("exceptions", [])}
+    for kind, key in (("entity", entity_id), ("device", groups.get("device")), ("area", groups.get("area"))):
+        exc = index.get((kind, key)) if key else None
+        if exc and exc.get(field) is not None:
+            return float(exc[field])
+    from_label = None
+    for label in groups.get("labels", ()):
+        exc = index.get(("label", label))
+        if exc and exc.get(field) is not None:
+            value = float(exc[field])
+            from_label = value if from_label is None else _longer(from_label, value)
+    if from_label is not None:
+        return from_label
+    return float(settings[field])
+
+
+def longest_raw_days(settings: dict) -> float:
+    """The longest raw duration anywhere: global or any exception."""
+    values = [settings["raw_days"]] + [e["raw_days"] for e in settings.get("exceptions", []) if e.get("raw_days")]
+    return max(values)

@@ -428,6 +428,29 @@ def count_states(db_path: str, entity_ids: Iterable[str]) -> int:
         con.close()
 
 
+def count_states_before(db_path: str, entity_ids: Iterable[str], cutoff: float) -> int:
+    """Raw value rows of these entities older than cutoff (unix time)."""
+    ids = list(entity_ids)
+    con = _open_read_only(db_path)
+    try:
+        total = 0
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            total += int(
+                _scalar(
+                    con,
+                    "SELECT COUNT(*) FROM states WHERE last_updated_ts < ? AND metadata_id IN "
+                    f"(SELECT metadata_id FROM states_meta WHERE entity_id IN ({marks}))",
+                    [cutoff, *chunk],
+                )
+                or 0
+            )
+        return total
+    finally:
+        con.close()
+
+
 def analyze(
     db_path: str,
     file_bytes: int,

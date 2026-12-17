@@ -3,11 +3,21 @@
     "step": {
       "user": {
         "title": "Keepwise",
-        "description": "Adds Keepwise to the sidebar. It shows how much space your history uses and what you can save. This version only reads the database and deletes nothing."
+        "description": "Adds Keepwise to the sidebar. It shows how much space your history uses and keeps it at the durations you choose."
       }
     },
     "abort": {
       "single_instance_allowed": "Keepwise is already set up."
+    }
+  },
+  "issues": {
+    "restart_required": {
+      "title": "Restart to apply the new history duration",
+      "description": "Keepwise set purge_keep_days to {days} days in keepwise_recorder.yaml. The recorder still uses {current} days until Home Assistant restarts."
+    },
+    "keep_days_manual": {
+      "title": "Set purge_keep_days to {days} days",
+      "description": "Keepwise could not edit the recorder settings itself. Set purge_keep_days: {days} in the recorder section of configuration.yaml (now {current}) and restart Home Assistant."
     }
   }
 }

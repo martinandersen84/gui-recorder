@@ -14,3 +14,8 @@ STORAGE_VERSION = 1
 DELETE_TIMEOUT = 3600
 # Deleting needs a calculation that is at most this old (seconds).
 ANALYSIS_MAX_AGE = 24 * 3600
+
+STATE_KEY = f"{DOMAIN}.state"
+# Nightly cleanup, after Home Assistant's own purge at 4:12.
+NIGHTLY_HOUR = 4
+NIGHTLY_MINUTE = 30

@@ -94,6 +94,7 @@ const STYLE = `
   .savings { flex: none; padding-right: 16px; border-right: 1px solid var(--divider-color); }
   .savings .big { color: var(--success-color, #2e7d32); }
   .confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; border: 1px solid var(--error-color, #db4437); }
+  .checklist { margin: 0; padding-left: 20px; max-height: 180px; overflow: auto; }
   .unusedhead { display: flex; flex-direction: column; gap: 6px; }
   .chip.warn { background: var(--warning-color, #ffa600); color: var(--text-primary-color, #fff); }
   .head a { color: var(--primary-color); }
@@ -126,7 +127,8 @@ class KeepwisePanel extends HTMLElement {
     this._filter = "all";
     this._unusedSel = new Set(); // unused entities picked for deletion
     this._unusedAll = false; // "Select all" is on: the selection follows the filters
-    this._confirm = false; // the save bar asks before deleting
+    this._confirm = false; // the save bar asks before deleting or shortening
+    this._applyMode = false; // the confirm step is for "Apply and clean up"
     this._riskOk = false;
     this._backupChoice = "backup"; // "backup" or "none" when the last backup is old
     this._backupInfo = null; // {last: unix time | null, database: bool, available: bool}
@@ -320,11 +322,26 @@ class KeepwisePanel extends HTMLElement {
     } else if (action === "filter") {
       this._filter = target.dataset.filter;
       this._renderResults();
-    } else if (action === "confirm") {
+    } else if (action === "confirm" || action === "apply") {
+      this._applyMode = action === "apply";
+      if (this._applyMode && !this._shortening().length && !this._unusedPicked().length) {
+        this._save(true); // nothing gets shorter: no need to ask
+        return;
+      }
       this._confirm = true;
       this._riskOk = false;
       this._render();
       this._loadBackupInfo();
+    } else if (action === "check-add") {
+      this._confirm = false;
+      this._render();
+      this.shadowRoot.querySelector("#exceptions")?.scrollIntoView({ behavior: "smooth" });
+    } else if (action === "restart") {
+      this._message = null;
+      this._hass.callService("homeassistant", "restart");
+      this._render();
+    } else if (action === "repack") {
+      this._repack();
     } else if (action === "measure") {
       this._recalculate(true);
     } else if (action === "cancel-confirm") {
@@ -359,7 +376,9 @@ class KeepwisePanel extends HTMLElement {
       this._message = null;
       this._render();
     } else if (action === "save") {
-      this._save();
+      this._save(false);
+    } else if (action === "save-apply") {
+      this._save(true);
     } else if (action === "dismiss") {
       this._message = null;
       this._render();
@@ -379,6 +398,42 @@ class KeepwisePanel extends HTMLElement {
     const [code, value] = String(error).split(":");
     if (code === "delete_incomplete") return this._t("error.delete_incomplete", { count: fmtNum(Number(value), this._lang) });
     return this._t("error.failed", { error });
+  }
+
+  /** Durations that get shorter with the draft, as check.change_* texts (empty: nothing gets shorter). */
+  _shortening() {
+    const s = this._saved, d = this._draft;
+    if (!s || !d || !this._dirty) return [];
+    const lt = (v) => (v === 0 ? Infinity : v); // 0 = forever
+    const out = [];
+    if (d.raw_days < s.raw_days) {
+      const saved = this._durationSavings();
+      const args = { from: this._duration(s.raw_days), to: this._duration(d.raw_days), size: this._bytes(saved) };
+      out.push(this._t(saved > 0 ? "check.change_raw" : "check.change_raw_plain", args));
+    }
+    if (lt(d.long_term_days) < lt(s.long_term_days)) {
+      out.push(this._t("check.change_longterm", { from: this._duration(s.long_term_days), to: this._duration(d.long_term_days) }));
+    }
+    if (!out.length && this._durationSavings() > 0) out.push(this._t("check.change_exceptions"));
+    return out;
+  }
+
+  _durationSavings() {
+    const a = this._data?.analysis;
+    if (!a || !this._dirty) return 0;
+    const reg = this._reg();
+    const before = previewBytes(a, this._saved, reg), after = previewBytes(a, this._draft, reg);
+    return before != null && after != null ? before - after : 0;
+  }
+
+  async _repack() {
+    try {
+      await this._hass.callWS({ type: "keepwise/repack" });
+      this._message = { type: "success", text: this._t("repack.started") };
+    } catch (err) {
+      this._message = { type: "error", text: err.code === "no_space" ? this._t("repack.no_space") : this._t("error.failed", { error: err.message || String(err) }) };
+    }
+    this._render();
   }
 
   _toggle(set, key) {
@@ -415,27 +470,42 @@ class KeepwisePanel extends HTMLElement {
     return (this._data?.analysis?.unused || []).filter((u) => this._unusedSel.has(u.entity_id));
   }
 
-  async _save() {
+  /** Save settings; with apply, clean up right away. Picked unused data is deleted first. */
+  async _save(apply) {
     const picked = this._unusedPicked();
+    const backup = this._confirm && this._backupNeeded() && this._backupChoice === "backup";
+    let restart = false;
     try {
       if (this._dirty) {
-        const result = await this._hass.callWS({ type: "keepwise/settings/save", settings: this._draft });
+        const result = await this._hass.callWS({
+          type: "keepwise/settings/save",
+          settings: this._draft,
+          apply: apply && !picked.length,
+          backup: apply && !picked.length && backup,
+        });
         this._saved = clone(result.settings);
         this._draft = clone(result.settings);
+        restart = result.restart_needed && result.required_keep_days;
       }
       if (picked.length) {
         await this._hass.callWS({
           type: "keepwise/unused/delete",
           entity_ids: picked.map((u) => u.entity_id),
           include_energy: picked.some((u) => u.energy),
-          backup: this._backupNeeded() && this._backupChoice === "backup",
+          backup,
+          then_cleanup: apply,
         });
         this._unusedSel.clear();
         this._unusedAll = false;
-        this._message = { type: "success", text: this._t("unused.deleted") };
-      } else {
-        this._message = { type: "success", text: this._t("actionbar.saved_only") };
       }
+      const text = apply
+        ? this._t("actionbar.saved")
+        : picked.length
+          ? this._t("unused.deleted")
+          : this._t(this._saved.nightly ? "actionbar.saved_nightly" : "actionbar.saved_only");
+      this._message = restart
+        ? { type: "warning", text: `${text} ${this._t("restart.ask", { days: restart })}`, restart: true }
+        : { type: "success", text };
     } catch (err) {
       const known = ["integrations_failing", "analysis_old", "not_started", "busy", "no_backup"];
       const text = known.includes(err.code)
@@ -445,6 +515,7 @@ class KeepwisePanel extends HTMLElement {
     }
     this._confirm = false;
     await this._load();
+    if (this._message?.restart && this._data && !this._data.restart_needed) this._message.restart = false;
   }
 
   // Field keys: "g|<field>" for global values, "x|<kind>|<id>|<field>" for exceptions,
@@ -631,6 +702,7 @@ class KeepwisePanel extends HTMLElement {
 
     if (d.running) parts.push(`<div id="progress">${this._progressCard(d, !a)}</div>`);
     else if (this._data && !a && !d.error && rec.sqlite !== false) parts.push(this._waitingCard());
+    parts.push(...this._statusAlerts(d, rec));
     if (a) {
       if (a.auto_purge === false) parts.push(this._alert("warning", this._t("forecast.no_auto_purge", { size: this._bytes(a.forecast.raw_per_day_bytes * 30) })));
       parts.push(this._possibleCard(a));
@@ -638,7 +710,12 @@ class KeepwisePanel extends HTMLElement {
       parts.push(this._exceptionsCard(a));
       parts.push(this._unusedCard(a));
     }
-    if (this._message) parts.push(`<div>${this._alert(this._message.type, this._message.text)}${this._button(this._t("common.ok"), "dismiss")}</div>`);
+    if (this._message) {
+      const buttons = this._message.restart
+        ? `${this._button(this._t("restart.later"), "dismiss")}${this._button(this._t("restart.now"), "restart", 'variant="brand" appearance="filled"')}`
+        : this._button(this._t("common.ok"), "dismiss");
+      parts.push(`<div>${this._alert(this._message.type, this._message.text)}<div class="buttons start">${buttons}</div></div>`);
+    }
     if (a && !d.running && (this._dirty || this._unusedPicked().length)) parts.push(this._saveBar(a));
 
 
@@ -877,7 +954,7 @@ class KeepwisePanel extends HTMLElement {
           </div>
           <div class="muted">${t("global.no_longterm_hint")}</div>
           <label class="check"><input type="checkbox" data-field="nightly" ${dr.nightly ? "checked" : ""}>
-            <span><b>${t("nightly.title")}</b><br><span class="muted">${t("nightly.description")}</span><br><span class="muted">${t("nightly.not_yet")}</span></span>
+            <span><b>${t("nightly.title")}</b><br><span class="muted">${t("nightly.description")}</span><br><span class="muted">${esc(this._lastCleanupText(this._data))}</span></span>
           </label>
         </div>
       </ha-card>`;
@@ -901,7 +978,7 @@ class KeepwisePanel extends HTMLElement {
         </div>`
       : "";
     return `
-      <ha-card>
+      <ha-card id="exceptions">
         <div class="content">
           <h2>${t("exceptions.title")}</h2>
           <div class="muted">${t("exceptions.description")}</div>
@@ -1028,6 +1105,30 @@ class KeepwisePanel extends HTMLElement {
       ${total > limit ? `<div class="muted">${esc(this._t("exceptions.more_results", { count: limit }))}</div>` : ""}`;
   }
 
+  /** Restart needed, settings Keepwise cannot edit, nightly or repack off. */
+  _statusAlerts(d, rec) {
+    const out = [];
+    const days = d.required_keep_days;
+    const current = rec.keep_days != null ? Math.round(rec.keep_days) : "?";
+    if (d.restart_needed && d.config?.state === "managed" && !this._message?.restart) {
+      out.push(`<div>${this._alert("warning", this._t("restart.needed", { days, current }))}
+        <div class="buttons start">${this._button(this._t("restart.now"), "restart", 'variant="brand" appearance="filled"')}</div></div>`);
+    }
+    if (d.config?.state === "manual" && days != null && current !== days) {
+      out.push(this._alert("warning", this._t("config.manual", { days, current, reason: d.config.reason || "", file: d.config.file })));
+    }
+    if (d.settings_saved && d.settings && !d.settings.nightly) out.push(this._alert("info", this._t("warning.nightly_off")));
+    if (rec.auto_repack === false) out.push(this._alert("info", this._t("warning.auto_repack_off")));
+    return out;
+  }
+
+  _lastCleanupText(d) {
+    const c = d.last_cleanup;
+    if (!c) return this._t("cleanup.none", { time: d.nightly_at || "04:30" });
+    if (c.error) return this._t("cleanup.failed", { date: this._date(c.finished_at), error: c.error });
+    return this._t("cleanup.last", { date: this._date(c.finished_at), size: this._bytes(c.freed_bytes || 0) });
+  }
+
   _saveBar(a) {
     const s = this._saved, d = this._draft;
     const lang = this._lang;
@@ -1041,10 +1142,7 @@ class KeepwisePanel extends HTMLElement {
     if (picked.length) changes.push(this._t("actionbar.change_unused", { count: fmtNum(picked.length, lang), size: this._bytes(unusedBytes) }));
 
     // Savings: unused data now, plus what the new durations remove once the cleanup runs.
-    const reg = this._reg();
-    const before = this._dirty ? previewBytes(a, s, reg) : null;
-    const after = this._dirty ? previewBytes(a, d, reg) : null;
-    const durations = before != null && after != null ? before - after : 0;
+    const durations = this._durationSavings();
     const total = unusedBytes + Math.max(0, durations);
     const notes = [];
     if (picked.length) notes.push(this._t("actionbar.savings_unused", { size: this._bytes(unusedBytes) }));
@@ -1078,20 +1176,27 @@ class KeepwisePanel extends HTMLElement {
           ready = this._backupChoice === "backup" ? canBackup : this._riskOk;
         }
       }
-      const label = b && this._backupNeeded() && this._backupChoice === "backup" ? "backup.backup_continue" : "unused.delete";
+      const shortening = this._applyMode ? this._shortening() : [];
+      const label = b && this._backupNeeded() && this._backupChoice === "backup"
+        ? "backup.backup_continue"
+        : this._applyMode ? "actionbar.apply" : "unused.delete";
+      const reasons = [];
+      if (shortening.length) reasons.push(this._t("backup.reason_apply"));
+      if (picked.length) reasons.push(this._t("backup.reason_unused", { count: fmtNum(picked.length, lang), size: this._bytes(unusedBytes) }));
       buttons = `
         <div class="confirm">
-          <b>${esc(this._t("unused.confirm_title"))}</b>
-          <div>${esc(this._t("backup.reason_unused", { count: fmtNum(picked.length, lang), size: this._bytes(unusedBytes) }))} ${esc(this._t("backup.question"))}</div>
+          ${shortening.length ? this._checkSection(shortening) : `<b>${esc(this._t("unused.confirm_title"))}</b>`}
+          <div>${esc(reasons.join(" "))} ${esc(this._t("backup.question"))}</div>
           ${energyCount ? this._alert("warning", this._t("unused.energy_warning", { count: fmtNum(energyCount, lang) })) : ""}
           ${backupHtml}
-          <div class="buttons">${this._button(this._t("common.cancel"), "cancel-confirm")}${this._button(this._t(label), "save", `variant="danger" appearance="filled" ${ready ? "" : "disabled"}`)}</div>
+          <div class="buttons">${this._button(this._t("common.cancel"), "cancel-confirm")}${this._button(this._t(label), this._applyMode ? "save-apply" : "save", `variant="danger" appearance="filled" ${ready ? "" : "disabled"}`)}</div>
         </div>`;
+    } else if (this._dirty) {
+      // Save: applied tonight. Apply and clean up: right away (asks first when something gets shorter).
+      const saveLabel = picked.length ? "actionbar.save_delete" : "actionbar.save";
+      buttons = `<div class="buttons">${this._button(this._t("actionbar.discard"), "discard")}${this._button(this._t(saveLabel), picked.length ? "confirm" : "save")}${this._button(this._t("actionbar.apply"), "apply", 'variant="brand" appearance="filled"')}</div>`;
     } else {
-      const main = picked.length
-        ? this._button(this._t(this._dirty ? "actionbar.save_delete" : "unused.delete"), "confirm", 'variant="danger" appearance="filled"')
-        : this._button(this._t("actionbar.save"), "save", 'variant="brand" appearance="filled"');
-      buttons = `<div class="buttons">${this._dirty ? this._button(this._t("actionbar.discard"), "discard") : ""}${main}</div>`;
+      buttons = `<div class="buttons">${this._button(this._t("unused.delete"), "confirm", 'variant="danger" appearance="filled"')}</div>`;
     }
     return `
       <ha-card class="savebar">
@@ -1102,12 +1207,29 @@ class KeepwisePanel extends HTMLElement {
               <div><b>${esc(this._t("actionbar.unsaved"))}</b></div>
               <div>${changes.map((c) => esc(c)).join("<br>")}</div>
               ${notes.length ? `<div class="muted">${notes.map((n) => esc(n)).join("<br>")}</div>` : ""}
-              ${this._dirty ? `<div class="muted">${esc(this._t("actionbar.save_hint"))}</div>` : ""}
+              ${this._dirty ? `<div class="muted">${esc(this._t(d.nightly ? "actionbar.save_hint" : "actionbar.save_hint_manual", { time: this._data?.nightly_at || "04:30" }))}</div>` : ""}
             </div>
           </div>
           ${buttons}
         </div>
       </ha-card>`;
+  }
+
+  /** "Have you added all exceptions?" before durations get shorter. */
+  _checkSection(changes) {
+    const joined = changes.length > 1 ? `${changes.slice(0, -1).join(", ")} ${this._t("check.joiner")} ${changes.at(-1)}` : changes[0];
+    const longer = this._draft.exceptions.filter((e) => e.raw_days != null || e.long_term_days != null);
+    const dur = (v, field) => (v == null ? this._t("duration.global_suffix", { duration: this._duration(this._draft[field]) }) : this._duration(v));
+    const items = longer
+      .map((e) => `<li><b>${esc(this._name(e.kind, e.id))}</b> · <span class="muted">${esc(this._t("check.item", { raw: dur(e.raw_days, "raw_days"), longterm: dur(e.long_term_days, "long_term_days") }))}</span></li>`)
+      .join("");
+    return `
+      <b>${esc(this._t("check.title"))}</b>
+      <div>${esc(this._t("check.shortening", { changes: joined }))}</div>
+      <div><b>${esc(this._t("check.kept_longer", { count: fmtNum(longer.length, this._lang) }))}</b></div>
+      ${items ? `<ul class="checklist">${items}</ul>` : `<div class="muted">${esc(this._t("check.empty"))}</div>`}
+      <div class="muted">${esc(this._t("check.reminder"))}</div>
+      <div class="buttons start">${this._button(this._t("check.add"), "check-add")}</div>`;
   }
 
   _ring(segments, total) {
@@ -1182,6 +1304,7 @@ class KeepwisePanel extends HTMLElement {
       [this._t("details.oldest"), a.oldest_state_ts ? this._date(a.oldest_state_ts) : "–"],
       [this._t("details.file_size"), this._bytes(a.file_bytes)],
       [this._t("details.empty_in_file"), this._bytes(a.free_in_file_bytes)],
+      [this._t("details.last_cleanup"), this._lastCleanupText(d)],
       [this._t("details.sizes"), this._t(`details.sizes_${a.sizes_method || "estimated"}`)],
       [this._t("details.location"), `<span class="mono">${esc(d.recorder?.db_path || "")}</span>`],
       [this._t("details.duration"), `${fmtNum(a.duration_s, lang, 1)} s`],
@@ -1191,11 +1314,15 @@ class KeepwisePanel extends HTMLElement {
       .map((e) => `<tr><td><span class="mono">${esc(e.entity_id)}</span><br><span class="muted">${esc(this._t("unused.entries", { count: fmtNum(e.state_rows + e.stat_rows, lang) }))}</span></td><td class="num">${esc(this._bytes(e.bytes))}</td></tr>`)
       .join("");
     const status = `<div class="muted">${esc(this._t("details.calculated", { date: this._date(a.generated_at) }))}</div>`;
+    // Offer to shrink the file when much of it is empty (Home Assistant also does it once a month).
+    const shrink = a.free_in_file_bytes >= 1e9 || (a.file_bytes && a.free_in_file_bytes >= 0.2 * a.file_bytes);
     const body = `
       ${table}
       ${largest ? `<b>${esc(this._t("details.largest"))}</b><table>${largest}</table>` : ""}
       ${status}
-      <div class="buttons start">${this._button(this._t("details.recalculate"), "recalculate", d.running ? "disabled" : "")}${this._button(this._t("details.measure_exactly"), "measure", d.running ? "disabled" : "")}</div>`;
+      <div class="buttons start">${this._button(this._t("details.recalculate"), "recalculate", d.running ? "disabled" : "")}${this._button(this._t("details.measure_exactly"), "measure", d.running ? "disabled" : "")}</div>
+      ${shrink ? `<div class="muted">${esc(this._t("repack.hint", { size: this._bytes(a.free_in_file_bytes) }))}</div>
+        <div class="buttons start">${this._button(this._t("repack.button"), "repack", d.running ? "disabled" : "")}</div>` : ""}`;
     return this._expander(this._t("details.title"), body, this._detailsOpen).replace("<ha-expansion-panel", '<ha-expansion-panel id="details"').replace("<details", '<details id="details"');
   }
 
