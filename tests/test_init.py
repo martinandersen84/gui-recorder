@@ -52,8 +52,24 @@ async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_cl
     assert result["disk"]["total_bytes"] > 0
     assert result["steps"] == ["sizes", "entities", "statistics", "forecast"]
     assert result["running"] is False and result["step"] is None
+    # Before the first save, Keepwise shows what Home Assistant does today.
+    assert result["settings_saved"] is False
+    assert result["settings"]["raw_days"] == hass.data["recorder_instance"].keep_days
 
-    await client.send_json({"id": 2, "type": "keepwise/analyze"})
+    new = {"raw_days": 30, "long_term_days": 1095, "nightly": True,
+           "exceptions": [{"kind": "entity", "id": "sensor.outdoor", "raw_days": 365}]}
+    await client.send_json({"id": 3, "type": "keepwise/settings/save", "settings": new})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    await client.send_json({"id": 4, "type": "keepwise/settings/save", "settings": {"raw_days": 0}})
+    msg = await client.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "invalid_settings"
+    await client.send_json({"id": 5, "type": "keepwise/overview"})
+    msg = await client.receive_json()
+    assert msg["result"]["settings_saved"] is True
+    assert msg["result"]["settings"]["exceptions"][0]["raw_days"] == 365
+
+    await client.send_json({"id": 6, "type": "keepwise/analyze"})
     msg = await client.receive_json()
     assert msg["success"]
     await hass.data["keepwise"].task

@@ -1,10 +1,29 @@
-// Keepwise panel, stage 1: read-only overview. Texts come from translations.js.
+// Keepwise panel. Stage 2: overview plus settings (durations and exceptions); nothing is deleted.
+// Texts come from translations.js, calculations from model.js.
 // Uses Home Assistant's own elements (ha-card, ha-button, ha-alert, ha-expansion-panel)
 // and theme variables. Own CSS only for layout and the blue/orange highlights.
 
 const COLORS = { raw: "#1E63C8", longTerm: "#D9822B", unused: "#8E96A3" };
 
 import { TRANSLATIONS } from "./translations.js";
+import {
+  HA_DEFAULT,
+  LONG_TERM_OPTIONS,
+  RAW_OPTIONS,
+  UNITS,
+  buildMemberIndex,
+  effective,
+  exceptionKey,
+  indexExceptions,
+  inherited,
+  membersOf,
+  previewBytes,
+  search,
+  splitDays,
+} from "./model.js";
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const FIELDS = ["raw_days", "long_term_days"];
 
 function fmtNum(n, lang, digits = 0) {
   return Number(n).toLocaleString(lang === "de" ? "de-DE" : "en-US", {
@@ -50,6 +69,23 @@ const STYLE = `
   .ring { display: flex; justify-content: center; }
   .spin { width: 32px; height: 32px; border-radius: 50%; border: 4px solid var(--divider-color); border-top-color: var(--primary-color); animation: spin 1s linear infinite; flex: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  h3 { margin: 4px 0 0; font-size: 16px; font-weight: 500; }
+  select, input[type="number"], input[type="search"] { font: inherit; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 4px; padding: 6px 8px; }
+  input[type="number"] { width: 5em; }
+  .custom { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .check { display: flex; gap: 10px; align-items: flex-start; }
+  .searchbox { display: flex; flex-direction: column; gap: 4px; }
+  .searchbox input { width: 100%; box-sizing: border-box; }
+  .exlist { display: flex; flex-direction: column; }
+  .exrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--divider-color); }
+  .exname { flex: 1 1 200px; min-width: 0; }
+  .members { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px 32px; padding: 8px; border-left: 2px solid var(--divider-color); }
+  .member { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
+  div.member { grid-template-columns: 1fr auto auto auto; }
+  .bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; border-radius: 8px; background: var(--secondary-background-color); }
+  .resulthead { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .savebar { position: sticky; bottom: 8px; z-index: 2; box-shadow: var(--ha-card-box-shadow, 0 2px 8px rgba(0,0,0,.3)); }
+  .buttons { display: flex; gap: 8px; justify-content: flex-end; }
   button.fallback { font: inherit; padding: 6px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-color); cursor: pointer; }
 `;
 
@@ -62,6 +98,18 @@ class KeepwisePanel extends HTMLElement {
     this._detailsOpen = false;
     this._poll = null;
     this._tick = null;
+    this._saved = null; // settings as stored
+    this._draft = null; // settings being edited
+    this._custom = new Set(); // field keys showing the number + unit input
+    this._units = {}; // field key -> chosen unit for custom values
+    this._selected = new Set(); // selected exceptions ("kind:id")
+    this._openGroups = new Set(); // expanded groups in the exception list
+    this._openResults = new Set(); // expanded groups in the search results
+    this._picks = new Set(); // checked members in expanded search results
+    this._query = "";
+    this._sort = "size";
+    this._labels = {};
+    this._message = null;
     try {
       this._langChoice = window.localStorage?.getItem("keepwise.lang") || "en";
     } catch (e) {
@@ -108,8 +156,13 @@ class KeepwisePanel extends HTMLElement {
   }
 
   _days(d) {
-    const n = Math.round(d);
-    return this._t(n === 1 ? "duration.days_one" : "duration.days_other", { count: fmtNum(n, this._lang) });
+    return this._duration(d);
+  }
+
+  _duration(days) {
+    if (!days) return this._t("duration.forever");
+    const { count, unit } = splitDays(days);
+    return this._t(`duration.${unit}_${count === 1 ? "one" : "other"}`, { count: fmtNum(count, this._lang) });
   }
 
   _date(ts) {
@@ -127,12 +180,24 @@ class KeepwisePanel extends HTMLElement {
       /* ignore */
     }
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
+    for (const type of ["change", "selected"]) this.shadowRoot.addEventListener(type, (ev) => this._onChange(ev));
+    this.shadowRoot.addEventListener("input", (ev) => this._onInput(ev));
+    try {
+      const labels = await this._hass.callWS({ type: "config/label_registry/list" });
+      for (const l of labels || []) this._labels[l.label_id] = l;
+    } catch (e) {
+      /* labels are optional */
+    }
     await this._load();
   }
 
   async _load() {
     try {
       this._data = await this._hass.callWS({ type: "keepwise/overview" });
+      if (this._data.settings && (!this._saved || !this._dirty)) {
+        this._saved = clone(this._data.settings);
+        this._draft = clone(this._data.settings);
+      }
     } catch (err) {
       this._data = { error: err.message || String(err) };
     }
@@ -155,6 +220,50 @@ class KeepwisePanel extends HTMLElement {
       this._render();
     } else if (action === "recalculate") {
       this._recalculate();
+    } else if (action === "suggest") {
+      const p = this._data.analysis.possible;
+      this._draft.raw_days = p.raw_days;
+      this._draft.long_term_days = p.long_term_days;
+      this._custom.delete("g|raw_days");
+      this._custom.delete("g|long_term_days");
+      this._message = null;
+      this._render();
+    } else if (action === "list") {
+      this._custom.delete(target.dataset.field);
+      this._render();
+    } else if (action === "sort") {
+      this._sort = target.dataset.sort;
+      this._renderResults();
+    } else if (action === "add") {
+      this._addExceptions([{ kind: target.dataset.kind, id: target.dataset.id }]);
+    } else if (action === "add-picked") {
+      const key = target.dataset.key;
+      const picked = [...this._picks].filter((p) => p.startsWith(`${key}>`)).map((p) => p.split(">")[1]);
+      this._addExceptions(picked.map((id) => ({ kind: "entity", id })));
+      for (const p of [...this._picks]) if (p.startsWith(`${key}>`)) this._picks.delete(p);
+    } else if (action === "toggle-result") {
+      this._toggle(this._openResults, target.dataset.key);
+      this._renderResults();
+    } else if (action === "toggle-group") {
+      this._toggle(this._openGroups, target.dataset.key);
+      this._render();
+    } else if (action === "own-values") {
+      this._addExceptions([{ kind: "entity", id: target.dataset.id }], false);
+    } else if (action === "remove-selected") {
+      this._draft.exceptions = this._draft.exceptions.filter((e) => !this._selected.has(exceptionKey(e.kind, e.id)));
+      this._selected.clear();
+      this._render();
+    } else if (action === "discard") {
+      this._draft = clone(this._saved);
+      this._selected.clear();
+      this._custom.clear();
+      this._message = null;
+      this._render();
+    } else if (action === "save") {
+      this._save();
+    } else if (action === "dismiss") {
+      this._message = null;
+      this._render();
     } else if (action === "language") {
       this._langChoice = this._lang === "en" ? "de" : "en";
       try {
@@ -164,6 +273,132 @@ class KeepwisePanel extends HTMLElement {
       }
       this._render();
     }
+  }
+
+  _toggle(set, key) {
+    if (set.has(key)) set.delete(key);
+    else set.add(key);
+  }
+
+  get _dirty() {
+    return !!this._draft && !!this._saved && JSON.stringify(this._draft) !== JSON.stringify(this._saved);
+  }
+
+  _addExceptions(items, clearSearch = true) {
+    const have = new Set(this._draft.exceptions.map((e) => exceptionKey(e.kind, e.id)));
+    for (const item of items) {
+      if (have.has(exceptionKey(item.kind, item.id))) continue;
+      this._draft.exceptions.push({ kind: item.kind, id: item.id, raw_days: null, long_term_days: null });
+    }
+    if (clearSearch) {
+      this._query = "";
+      this._openResults.clear();
+    }
+    this._message = null;
+    this._render();
+  }
+
+  async _save() {
+    try {
+      const result = await this._hass.callWS({ type: "keepwise/settings/save", settings: this._draft });
+      this._saved = clone(result.settings);
+      this._draft = clone(result.settings);
+      this._message = { type: "success", text: this._t("actionbar.saved_only") };
+    } catch (err) {
+      this._message = { type: "error", text: this._t("actionbar.save_failed", { error: err.message || String(err) }) };
+    }
+    this._render();
+  }
+
+  // Field keys: "g|<field>" for global values, "x|<kind>|<id>|<field>" for exceptions,
+  // "b|<field>" for the bulk selects.
+  _getField(key) {
+    const parts = key.split("|");
+    if (parts[0] === "g") return this._draft[parts[1]];
+    if (parts[0] === "x") {
+      const exc = this._draft.exceptions.find((e) => e.kind === parts[1] && e.id === parts[2]);
+      return exc ? exc[parts[3]] : null;
+    }
+    return undefined;
+  }
+
+  _setField(key, days) {
+    const parts = key.split("|");
+    if (parts[0] === "g") {
+      if (days === null) return;
+      this._draft[parts[1]] = days;
+    } else if (parts[0] === "x") {
+      const exc = this._draft.exceptions.find((e) => e.kind === parts[1] && e.id === parts[2]);
+      if (exc) exc[parts[3]] = days;
+    } else if (parts[0] === "b") {
+      for (const exc of this._draft.exceptions) {
+        if (this._selected.has(exceptionKey(exc.kind, exc.id))) exc[parts[1]] = days;
+      }
+    }
+    this._message = null;
+  }
+
+  _onChange(ev) {
+    const el = ev.composedPath()[0];
+    const target = ev.composedPath().find((n) => n.dataset && (n.dataset.field || n.dataset.select || n.dataset.pick));
+    if (!target) return;
+    if (target.dataset.select) {
+      const key = target.dataset.select;
+      if (key === "*") {
+        const all = this._draft.exceptions.map((e) => exceptionKey(e.kind, e.id));
+        const on = !all.every((k) => this._selected.has(k));
+        this._selected = new Set(on ? all : []);
+      } else this._toggle(this._selected, key);
+      this._render();
+      return;
+    }
+    if (target.dataset.pick) {
+      this._toggle(this._picks, target.dataset.pick);
+      this._renderResults();
+      return;
+    }
+    const key = target.dataset.field;
+    if (key === "nightly") {
+      this._draft.nightly = !!target.checked;
+      this._message = null;
+      this._render();
+      return;
+    }
+    const part = target.dataset.part;
+    const value = target.value ?? el.value;
+    if (value === undefined || value === null || value === "") return;
+    if (part === "count" || part === "unit") {
+      const box = this.shadowRoot.querySelector(`[data-custom="${CSS.escape(key)}"]`);
+      const count = Number(box?.querySelector('[data-part="count"]')?.value);
+      const unit = box?.querySelector('[data-part="unit"]')?.value || "days";
+      this._units[key] = unit;
+      if (count > 0 && UNITS[unit]) this._setField(key, count * UNITS[unit]);
+      this._render();
+      return;
+    }
+    if (value === "custom") {
+      if (this._custom.has(key)) return;
+      this._custom.add(key);
+      this._render();
+      return;
+    }
+    const days = value === "inherit" ? null : Number(value);
+    if (key.startsWith("b|")) {
+      if (value === "none") return;
+      this._setField(key, days);
+      this._render();
+      return;
+    }
+    if (this._getField(key) === days) return; // ha-select also fires when it is rendered
+    this._setField(key, days);
+    this._render();
+  }
+
+  _onInput(ev) {
+    const target = ev.composedPath().find((n) => n.dataset && n.dataset.search);
+    if (!target) return;
+    this._query = target.value || "";
+    this._renderResults();
   }
 
   disconnectedCallback() {
@@ -216,9 +451,12 @@ class KeepwisePanel extends HTMLElement {
     if (d.running) parts.push(this._progressCard(d, !a));
     if (a) {
       parts.push(`<div class="row">${this._forecastCard(a)}${this._possibleCard(a)}</div>`);
-      parts.push(`<div class="row">${this._durationsCard(a, rec)}${this._spaceCard(a, d)}</div>`);
+      parts.push(`<div class="row">${this._durationsCard(a, rec)}<div style="display:flex;flex-direction:column;gap:16px">${this._spaceCard(a, d)}${this._previewCard(a)}</div></div>`);
+      parts.push(this._exceptionsCard(a));
       parts.push(this._unusedCard(a));
     }
+    if (this._message) parts.push(`<div>${this._alert(this._message.type, this._message.text)}${this._button(this._t("common.ok"), "dismiss")}</div>`);
+    if (this._dirty) parts.push(this._saveBar());
 
     clearInterval(this._tick);
     this._tick = null;
@@ -242,6 +480,7 @@ class KeepwisePanel extends HTMLElement {
       menu.hass = this._hass;
       menu.narrow = this._narrow;
     }
+    this._renderResults();
     const exp = this.shadowRoot.querySelector("#details");
     if (exp) {
       exp.addEventListener("expanded-changed", (e) => (this._detailsOpen = e.detail.expanded));
@@ -253,6 +492,16 @@ class KeepwisePanel extends HTMLElement {
     const s = Math.max(0, Math.floor(seconds));
     const m = Math.floor(s / 60);
     return `${m}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  _progressText(d) {
+    const p = d.fraction || 0;
+    let text = this._t("progress.percent", { percent: fmtNum(Math.floor(p * 100), this._lang) });
+    const elapsed = d.now - d.running_since;
+    if (p >= 0.03 && elapsed > 5) {
+      text += ` · ${this._t("progress.remaining", { time: this._clock((elapsed * (1 - p)) / p) })}`;
+    }
+    return text;
   }
 
   _spinner() {
@@ -278,7 +527,8 @@ class KeepwisePanel extends HTMLElement {
               <div class="muted" id="elapsed"></div>
             </div>
           </div>
-          <progress max="${steps.length || 1}" value="${Math.max(0, index) + 0.5}" style="width:100%"></progress>
+          <progress max="1" value="${d.fraction || 0}" style="width:100%;accent-color:var(--primary-color)"></progress>
+          <div class="muted">${esc(this._progressText(d))}</div>
           <div class="muted">${esc(this._t("progress.can_close"))}</div>
         </div>
       </ha-card>`;
@@ -317,9 +567,16 @@ class KeepwisePanel extends HTMLElement {
     const now = a.file_bytes;
     const year = Math.max(0, a.forecast.in_one_year_bytes + (now - a.raw_bytes - a.long_term_bytes));
     const perMonth = a.forecast.per_month_bytes;
-    const growthText = perMonth >= 0
-      ? this._t("forecast.unchanged.growth", { size: this._bytes(perMonth) })
-      : this._t("forecast.unchanged.shrink", { size: this._bytes(-perMonth) });
+    // Less than 2 % change over a year reads as "stays about the same".
+    const stable = Math.abs(perMonth * 12) < 0.02 * now;
+    const growthText = stable
+      ? this._t("forecast.unchanged.stable")
+      : perMonth >= 0
+        ? this._t("forecast.unchanged.growth", { size: this._bytes(perMonth) })
+        : this._t("forecast.unchanged.shrink", { size: this._bytes(-perMonth) });
+    const why = a.auto_purge === false
+      ? this._alert("warning", this._t("forecast.no_auto_purge", { size: this._bytes(a.forecast.raw_per_day_bytes * 30) }))
+      : `<div class="muted">${esc(this._t("forecast.unchanged.why", { days: this._duration(a.keep_days), size: this._bytes(a.forecast.long_term_per_day_bytes * 365) }))}</div>`;
     // Simple line from today to one year, scaled to the larger value.
     const max = Math.max(now, year) || 1;
     const y = (v) => (60 - (v / max) * 50).toFixed(1);
@@ -338,6 +595,7 @@ class KeepwisePanel extends HTMLElement {
             <span>${esc(this._t("forecast.today", { size: this._bytes(now) }))}</span>
             <span>${esc(this._t("forecast.in_12_months", { size: this._bytes(year) }))}</span>
           </div>
+          ${why}
         </div>
       </ha-card>`;
   }
@@ -347,8 +605,13 @@ class KeepwisePanel extends HTMLElement {
     const possible = Math.min(now, a.possible.bytes);
     const pct = now ? Math.round((1 - possible / now) * 100) : 0;
     const width = now ? Math.max(2, Math.round((possible / now) * 100)) : 0;
-    const vars = { suggested: this._days(a.possible.raw_days), current: this._days(a.keep_days) };
-    const text = this._t(a.unused_bytes > 0 ? "forecast.possible.summary_with_unused" : "forecast.possible.summary", vars);
+    const vars = {
+      suggested: this._duration(a.possible.raw_days),
+      current: this._duration(a.keep_days),
+      longterm: this._duration(a.possible.long_term_days),
+    };
+    const text = this._t("forecast.possible.summary_capped", vars);
+    const filled = this._draft && this._draft.raw_days === a.possible.raw_days && this._draft.long_term_days === a.possible.long_term_days;
     return `
       <ha-card>
         <div class="content">
@@ -359,11 +622,14 @@ class KeepwisePanel extends HTMLElement {
             <span>${esc(this._t("forecast.possible.possible"))}</span><div class="bar"><span style="width:${width}%;background:var(--success-color, #43a047)"></span></div><span>${esc(this._bytes(possible))}</span>
           </div>
           <div class="muted">${esc(text)}</div>
+          <div>${this._button(this._t(filled ? "suggestion.filled" : "suggestion.fill"), "suggest", filled ? "disabled" : "")}</div>
+          <div class="muted">${esc(this._t("suggestion.hint"))}</div>
         </div>
       </ha-card>`;
   }
 
   _durationsCard(a, rec) {
+    if (this._draft) return this._settingsCard(a, rec);
     const t = (k) => esc(this._t(k));
     const keep = rec.keep_days ?? a.keep_days;
     return `
@@ -387,6 +653,276 @@ class KeepwisePanel extends HTMLElement {
           </div>
           <div class="muted">${t("global.no_longterm_hint_short")}</div>
           ${this._alert("info", this._t("app.read_only"))}
+        </div>
+      </ha-card>`;
+  }
+
+  // ----- Settings (stage 2) -----
+
+  /** Registries in the shape model.js expects; rebuilt only when Home Assistant's change. */
+  _reg() {
+    const h = this._hass;
+    if (this._regCache && this._regCache.src === h.entities && this._regCache.labels === this._labels) return this._regCache.reg;
+    const names = {};
+    for (const eid of Object.keys(h.entities || {})) {
+      names[eid] = h.states?.[eid]?.attributes?.friendly_name || h.entities[eid].name || eid;
+    }
+    const reg = { entities: h.entities || {}, devices: h.devices || {}, areas: h.areas || {}, labels: this._labels, names };
+    reg.memberIndex = buildMemberIndex(reg);
+    this._regCache = { src: h.entities, labels: this._labels, reg };
+    return reg;
+  }
+
+  _sizeOf(eid) {
+    const a = this._data?.analysis;
+    const e = a?.entities?.[eid];
+    return e ? e[0] * a.bytes_per_state + e[1] * a.bytes_per_stat : 0;
+  }
+
+  _name(kind, id) {
+    const reg = this._reg();
+    if (kind === "entity") return reg.names[id] || id;
+    if (kind === "device") return reg.devices[id]?.name_by_user || reg.devices[id]?.name || id;
+    if (kind === "area") return reg.areas[id]?.name || id;
+    return reg.labels[id]?.name || id;
+  }
+
+  /** A duration picker: list of options, or number + unit for custom values. */
+  _durationSelect(key, value, options, { inherit = null, label = "" } = {}) {
+    if (this._custom.has(key)) {
+      const split = value ? splitDays(value) : { count: 1, unit: this._units[key] || "days" };
+      const unit = this._units[key] && value && Math.abs((value / UNITS[this._units[key]]) % 1) < 1e-6 ? this._units[key] : split.unit;
+      const count = value ? Math.round((value / UNITS[unit]) * 1000) / 1000 : "";
+      const units = Object.keys(UNITS)
+        .map((u) => `<option value="${u}" ${u === unit ? "selected" : ""}>${esc(this._t(`units.${u}`))}</option>`)
+        .join("");
+      return `<span class="custom" data-custom="${esc(key)}">
+          <input type="number" min="1" step="1" value="${count}" data-field="${esc(key)}" data-part="count" aria-label="${esc(label)}">
+          <select data-field="${esc(key)}" data-part="unit" aria-label="${esc(this._t("duration.unit_label"))}">${units}</select>
+          ${this._button(this._t("duration.back_to_list"), "list", `data-field="${esc(key)}" title="${esc(this._t("duration.back_to_list_tooltip"))}"`)}
+        </span>`;
+    }
+    // A custom value stays visible as its own entry in the list.
+    if (value != null && !options.includes(value)) {
+      options = [...options, value].sort((x, y) => (x === 0 ? Infinity : x) - (y === 0 ? Infinity : y));
+    }
+    const opts = [];
+    if (key.startsWith("b|")) opts.push(`<option value="none" selected>${esc(label)}</option>`);
+    if (inherit) opts.push(`<option value="inherit" ${value == null ? "selected" : ""}>${esc(inherit)}</option>`);
+    for (const o of options) {
+      const text = o === HA_DEFAULT[key.split("|").pop()] && key.startsWith("g|")
+        ? this._t("duration.ha_default_suffix", { duration: this._duration(o) })
+        : this._duration(o);
+      opts.push(`<option value="${o}" ${value === o ? "selected" : ""}>${esc(text)}</option>`);
+    }
+    opts.push(`<option value="custom">${esc(this._t("duration.custom"))}</option>`);
+    return `<select data-field="${esc(key)}" aria-label="${esc(label)}">${opts.join("")}</select>`;
+  }
+
+  _settingsCard(a, rec) {
+    const t = (k, v) => esc(this._t(k, v));
+    const dr = this._draft;
+    const haKeep = rec.keep_days ?? a.keep_days;
+    return `
+      <ha-card class="grow2">
+        <div class="content">
+          <h2>${t("global.title")}</h2>
+          <div class="muted">${t("global.description")}</div>
+          <div class="row">
+            <div class="panel raw-bg">
+              <div class="raw">${t("raw.title")}</div>
+              <div>${this._durationSelect("g|raw_days", dr.raw_days, RAW_OPTIONS, { label: this._t("raw.title") })}</div>
+              <p>${t("raw.description")}</p>
+              ${haKeep !== dr.raw_days ? `<div class="muted">${t("raw.ha_current", { duration: this._duration(haKeep) })}</div>` : ""}
+            </div>
+            <div class="panel lt-bg">
+              <div class="lt">${t("longterm.title")}</div>
+              <div>${this._durationSelect("g|long_term_days", dr.long_term_days, LONG_TERM_OPTIONS, { label: this._t("longterm.title") })}</div>
+              <p>${t("longterm.description")}</p>
+            </div>
+          </div>
+          <div class="muted">${t("global.no_longterm_hint")}</div>
+          <label class="check"><input type="checkbox" data-field="nightly" ${dr.nightly ? "checked" : ""}>
+            <span><b>${t("nightly.title")}</b><br><span class="muted">${t("nightly.description")}</span><br><span class="muted">${t("nightly.not_yet")}</span></span>
+          </label>
+        </div>
+      </ha-card>`;
+  }
+
+  _previewCard(a) {
+    if (!this._dirty) return "";
+    const reg = this._reg();
+    const now = previewBytes(a, this._saved, reg);
+    const next = previewBytes(a, this._draft, reg);
+    if (now == null || next == null) return "";
+    const current = a.used_bytes - a.unused_bytes;
+    const newSize = Math.max(0, current + (next - now));
+    const pct = current ? Math.round((Math.abs(newSize - current) / current) * 100) : 0;
+    const smaller = newSize <= current;
+    const growth = this._draft.long_term_days === 0 ? a.forecast.long_term_per_day_bytes * 365 : 0;
+    return `
+      <ha-card>
+        <div class="content">
+          <h2>${esc(this._t("preview.title"))}</h2>
+          <div class="big">${esc(this._t("preview.new_size", { new: this._bytes(newSize), current: this._bytes(current) }))}</div>
+          <div class="muted">${esc(this._t(smaller ? "preview.smaller" : "preview.larger", { percent: fmtNum(pct, this._lang) }))}</div>
+          ${growth > 0 ? `<div class="muted">${esc(this._t("preview.longterm_growth", { size: this._bytes(growth) }))}</div>` : ""}
+        </div>
+      </ha-card>`;
+  }
+
+  _exceptionsCard(a) {
+    if (!this._draft) return "";
+    const t = (k, v) => esc(this._t(k, v));
+    const reg = this._reg();
+    const excs = this._draft.exceptions;
+    const plural = (base, n) => this._t(`${base}_${n === 1 ? "one" : "other"}`, { count: fmtNum(n, this._lang) });
+    const rows = excs.map((exc) => this._exceptionRow(exc, reg, plural)).join("");
+    const nSel = excs.filter((e) => this._selected.has(exceptionKey(e.kind, e.id))).length;
+    const allSel = excs.length > 0 && nSel === excs.length;
+    const bulk = nSel
+      ? `<div class="bulk">
+          <b>${t("exceptions.selected", { count: fmtNum(nSel, this._lang) })}</b>
+          ${this._durationSelect("b|raw_days", null, RAW_OPTIONS, { label: this._t("exceptions.bulk_raw") })}
+          ${this._durationSelect("b|long_term_days", null, LONG_TERM_OPTIONS, { label: this._t("exceptions.bulk_longterm") })}
+          ${this._button(this._t("exceptions.remove"), "remove-selected")}
+        </div>`
+      : "";
+    return `
+      <ha-card>
+        <div class="content">
+          <h2>${t("exceptions.title")}</h2>
+          <div class="muted">${t("exceptions.description")}</div>
+          <label class="searchbox"><span>${t("exceptions.search_label")}</span>
+            <input type="search" data-search="1" value="${esc(this._query)}" placeholder="${t("exceptions.search_placeholder")}">
+          </label>
+          <div id="results"></div>
+          <h3>${t("exceptions.list_title", { count: fmtNum(excs.length, this._lang) })}</h3>
+          ${excs.length
+            ? `<label class="check"><input type="checkbox" data-select="*" ${allSel ? "checked" : ""}><span class="muted">${t("exceptions.select_label", { name: "" }).trim()}</span></label>
+               ${bulk}<div class="exlist">${rows}</div>`
+            : `<div class="muted">${t("exceptions.empty")}</div>`}
+          <div class="muted">${t("exceptions.precedence")}</div>
+        </div>
+      </ha-card>`;
+  }
+
+  _exceptionRow(exc, reg, plural) {
+    const key = exceptionKey(exc.kind, exc.id);
+    const name = this._name(exc.kind, exc.id);
+    const members = membersOf(exc.kind, exc.id, reg);
+    const bytes = members.reduce((n, eid) => n + this._sizeOf(eid), 0);
+    const inheritText = (field) => {
+      if (exc.kind !== "entity") return this._t("duration.global_suffix", { duration: this._duration(this._draft[field]) });
+      const inh = inherited(exc.id, field, this._draft, reg);
+      if (inh.source === "global") return this._t("duration.global_suffix", { duration: this._duration(inh.days) });
+      return this._t(`exceptions.same_as_${inh.source}`, { duration: this._duration(inh.days) });
+    };
+    const sel = (field, options) =>
+      this._durationSelect(`x|${exc.kind}|${exc.id}|${field}`, exc[field], options, {
+        inherit: inheritText(field),
+        label: this._t(field === "raw_days" ? "raw.title" : "longterm.title"),
+      });
+    const open = this._openGroups.has(key);
+    let memberList = "";
+    if (exc.kind !== "entity" && open) {
+      const index = indexExceptions(this._draft);
+      memberList = `<div class="members"><div class="muted">${esc(this._t("exceptions.members"))}</div>${members
+        .slice()
+        .sort((x, y) => this._sizeOf(y) - this._sizeOf(x))
+        .slice(0, 200)
+        .map((eid) => {
+          const own = index.has(exceptionKey("entity", eid));
+          const raw = effective(eid, "raw_days", this._draft, reg, index);
+          const lt = effective(eid, "long_term_days", this._draft, reg, index);
+          return `<div class="member"><span>${esc(this._name("entity", eid))}<br><span class="mono muted">${esc(eid)}</span></span>
+            <span class="muted">${esc(this._duration(raw.days))} · ${esc(this._duration(lt.days))}</span>
+            <span>${esc(this._bytes(this._sizeOf(eid)))}</span>
+            <span>${own ? `<span class="chip">${esc(this._t("exceptions.member_own"))}</span>` : this._button(this._t("exceptions.follows_" + exc.kind), "own-values", `data-id="${esc(eid)}"`)}</span></div>`;
+        })
+        .join("")}</div>`;
+    }
+    const toggle = exc.kind !== "entity"
+      ? this._button(this._t(open ? "exceptions.collapse" : "exceptions.expand", { name: plural("exceptions.entity_count", members.length) }), "toggle-group", `data-key="${esc(key)}"`)
+      : "";
+    return `
+      <div class="exrow">
+        <input type="checkbox" data-select="${esc(key)}" ${this._selected.has(key) ? "checked" : ""} aria-label="${esc(this._t("exceptions.select_label", { name }))}">
+        <span class="chip">${esc(this._t(`kind.${exc.kind}`))}</span>
+        <span class="exname">${esc(name)}${exc.kind === "entity" ? `<br><span class="mono muted">${esc(exc.id)}</span>` : ""}</span>
+        <span class="num">${esc(this._bytes(bytes))}</span>
+        <span class="raw">${sel("raw_days", RAW_OPTIONS)}</span>
+        <span class="lt">${sel("long_term_days", LONG_TERM_OPTIONS)}</span>
+        ${toggle}
+      </div>${memberList}`;
+  }
+
+  /** Only the search results are redrawn while typing, so the search field keeps its focus. */
+  _renderResults() {
+    const box = this.shadowRoot?.querySelector("#results");
+    if (!box || !this._draft) return;
+    if (!this._query.trim()) {
+      box.innerHTML = "";
+      return;
+    }
+    const reg = this._reg();
+    const limit = 30;
+    const { items, total } = search(this._query, reg, (eid) => this._sizeOf(eid), limit, this._sort);
+    const have = indexExceptions(this._draft);
+    const lang = this._lang;
+    const count = total === 0 ? this._t("exceptions.results_none") : this._t(total === 1 ? "exceptions.results_one" : "exceptions.results_other", { count: fmtNum(total, lang) });
+    const sortBtn = (s, k) => this._button(this._t(k), "sort", `data-sort="${s}" ${this._sort === s ? "disabled" : ""}`);
+    const rows = items
+      .map((it) => {
+        const key = exceptionKey(it.kind, it.id);
+        const already = have.has(key);
+        const addLabel = it.kind === "entity" ? "exceptions.add" : `exceptions.add_${it.kind}`;
+        const n = it.members.length;
+        const open = this._openResults.has(key);
+        let sub = "";
+        if (it.kind !== "entity" && open) {
+          const picked = [...this._picks].filter((p) => p.startsWith(`${key}>`)).length;
+          sub = `<div class="members">${it.members
+            .slice()
+            .sort((x, y) => this._sizeOf(y) - this._sizeOf(x))
+            .slice(0, 200)
+            .map((eid) => {
+              const own = have.has(exceptionKey("entity", eid));
+              return `<label class="member"><input type="checkbox" data-pick="${esc(`${key}>${eid}`)}" ${this._picks.has(`${key}>${eid}`) ? "checked" : ""} ${own ? "disabled" : ""}>
+                <span>${esc(this._name("entity", eid))}<br><span class="mono muted">${esc(eid)}</span></span>
+                <span>${esc(this._bytes(this._sizeOf(eid)))}</span></label>`;
+            })
+            .join("")}
+            <div>${picked ? this._button(this._t("exceptions.add_selected", { count: fmtNum(picked, lang) }), "add-picked", `data-key="${esc(key)}"`) : `<span class="muted">${esc(this._t("exceptions.check_to_add"))}</span>`}</div></div>`;
+        }
+        return `<div class="exrow">
+            <span class="chip">${esc(this._t(`kind.${it.kind}`))}</span>
+            <span class="exname">${esc(it.name)}${it.kind === "entity" ? `<br><span class="mono muted">${esc(it.id)}</span>` : `<br><span class="muted">${esc(this._t(n === 1 ? "exceptions.entity_count_one" : "exceptions.entity_count_other", { count: fmtNum(n, lang) }))}</span>`}</span>
+            <span class="num">${esc(this._bytes(it.bytes))}</span>
+            ${it.kind !== "entity" && n ? this._button(this._t(open ? "exceptions.collapse" : "exceptions.expand", { name: it.name }), "toggle-result", `data-key="${esc(key)}"`) : ""}
+            ${already ? `<span class="muted">${esc(this._t("exceptions.already"))}</span>` : this._button(this._t(addLabel), "add", `data-kind="${it.kind}" data-id="${esc(it.id)}"`)}
+          </div>${sub}`;
+      })
+      .join("");
+    box.innerHTML = `
+      <div class="resulthead"><span class="muted">${esc(count)}</span><span>${esc(this._t("exceptions.sort"))} ${sortBtn("size", "exceptions.sort_size")} ${sortBtn("name", "exceptions.sort_name")}</span></div>
+      <div class="exlist">${rows}</div>
+      ${total > limit ? `<div class="muted">${esc(this._t("exceptions.more_results", { count: limit }))}</div>` : ""}`;
+  }
+
+  _saveBar() {
+    const s = this._saved, d = this._draft;
+    const changes = [];
+    if (s.raw_days !== d.raw_days) changes.push(this._t("actionbar.change_raw", { from: this._duration(s.raw_days), to: this._duration(d.raw_days) }));
+    if (s.long_term_days !== d.long_term_days) changes.push(this._t("actionbar.change_longterm", { from: this._duration(s.long_term_days), to: this._duration(d.long_term_days) }));
+    if (JSON.stringify(s.exceptions) !== JSON.stringify(d.exceptions)) changes.push(this._t("actionbar.change_exceptions"));
+    if (s.nightly !== d.nightly) changes.push(this._t("nightly.title"));
+    return `
+      <ha-card class="savebar">
+        <div class="content">
+          <div><b>${esc(this._t("actionbar.unsaved"))}</b>${changes.length ? `: ${esc(changes.join(" · "))}` : ""}</div>
+          <div class="muted">${esc(this._t("actionbar.save_hint"))}</div>
+          <div class="buttons">${this._button(this._t("actionbar.discard"), "discard")}${this._button(this._t("actionbar.save"), "save", 'variant="brand" appearance="filled" raised')}</div>
         </div>
       </ha-card>`;
   }

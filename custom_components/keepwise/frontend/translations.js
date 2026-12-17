@@ -225,7 +225,23 @@ export const TRANSLATIONS = {
   "progress.statistics": "Counting long-term values",
   "progress.forecast": "Calculating the forecast",
   "progress.elapsed": "Running for {time}",
-  "progress.can_close": "You can close this page. The calculation keeps running in Home Assistant."
+  "progress.can_close": "You can close this page. The calculation keeps running in Home Assistant.",
+  "progress.percent": "{percent}% done",
+  "progress.remaining": "about {time} left",
+  "forecast.unchanged.stable": "in one year · stays about the same",
+  "forecast.unchanged.why": "Raw values are kept for {days}, so they stay about the same size. Long-term values grow by about {size} per year.",
+  "forecast.no_auto_purge": "Home Assistant's automatic cleanup is switched off (recorder: auto_purge: false). Raw values are never deleted and grow by about {size} per month.",
+  "forecast.possible.summary_capped": "Raw values for {suggested} instead of {current}, long-term values for {longterm}, unused data removed.",
+  "raw.ha_current": "Home Assistant itself currently keeps raw values for {duration} (configuration.yaml).",
+  "nightly.not_yet": "Not active yet: the nightly cleanup comes in the next version.",
+  "actionbar.save": "Save",
+  "actionbar.save_hint": "Nothing is deleted yet. Cleaning up comes in the next version.",
+  "actionbar.saved_only": "Saved. Nothing has been deleted.",
+  "actionbar.save_failed": "Could not save: {error}",
+  "exceptions.members": "Entities in this group",
+  "exceptions.member_own": "own values",
+  "exceptions.precedence": "An entity's own values come first, then its device, area, label and finally the global durations.",
+  "exceptions.more_results": "Showing the first {count}. Refine your search to see more."
  },
  "de": {
   "app.name": "Keepwise",
@@ -452,6 +468,22 @@ export const TRANSLATIONS = {
   "progress.statistics": "Langzeitwerte zählen",
   "progress.forecast": "Prognose berechnen",
   "progress.elapsed": "Läuft seit {time}",
-  "progress.can_close": "Du kannst diese Seite schließen. Die Berechnung läuft in Home Assistant weiter."
+  "progress.can_close": "Du kannst diese Seite schließen. Die Berechnung läuft in Home Assistant weiter.",
+  "progress.percent": "{percent} % erledigt",
+  "progress.remaining": "noch etwa {time}",
+  "forecast.unchanged.stable": "in einem Jahr · bleibt etwa gleich",
+  "forecast.unchanged.why": "Genaue Werte werden {days} aufgehoben und bleiben deshalb etwa gleich groß. Langzeitwerte wachsen um etwa {size} pro Jahr.",
+  "forecast.no_auto_purge": "Das automatische Aufräumen von Home Assistant ist ausgeschaltet (recorder: auto_purge: false). Genaue Werte werden nie gelöscht und wachsen um etwa {size} pro Monat.",
+  "forecast.possible.summary_capped": "Genaue Werte für {suggested} statt {current}, Langzeitwerte für {longterm}, ungenutzte Daten entfernt.",
+  "raw.ha_current": "Home Assistant selbst hebt genaue Werte im Moment {duration} auf (configuration.yaml).",
+  "nightly.not_yet": "Noch nicht aktiv: Das nächtliche Aufräumen kommt in der nächsten Version.",
+  "actionbar.save": "Speichern",
+  "actionbar.save_hint": "Gelöscht wird noch nichts. Das Aufräumen kommt in der nächsten Version.",
+  "actionbar.saved_only": "Gespeichert. Es wurde nichts gelöscht.",
+  "actionbar.save_failed": "Speichern fehlgeschlagen: {error}",
+  "exceptions.members": "Entitäten in dieser Gruppe",
+  "exceptions.member_own": "eigene Werte",
+  "exceptions.precedence": "Eigene Werte einer Entität gehen vor, dann Gerät, Bereich, Label und zuletzt die globale Aufbewahrung.",
+  "exceptions.more_results": "Die ersten {count} werden angezeigt. Such genauer, um mehr zu sehen."
  }
 };

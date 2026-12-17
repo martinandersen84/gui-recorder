@@ -23,6 +23,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .analysis import STEPS, analyze
+from .settings import SETTINGS_KEY, SETTINGS_VERSION, default_settings, validate_settings
 from .const import (
     DOMAIN,
     PANEL_ELEMENT,
@@ -49,6 +50,10 @@ class KeepwiseData:
         self.task: asyncio.Task | None = None
         self.started_at: float | None = None
         self.step: str | None = None
+        self.fraction: float = 0.0
+        self.settings_store: Store[dict] = Store(hass, SETTINGS_VERSION, SETTINGS_KEY)
+        self.settings: dict = default_settings()
+        self.settings_saved = False
 
     @property
     def running(self) -> bool:
@@ -88,6 +93,7 @@ def _disk(path: str) -> dict:
 async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData) -> None:
     data.error = None
     data.step = None
+    data.fraction = 0.0
     try:
         db_path = _sqlite_path(hass)
         if db_path is None:
@@ -95,11 +101,22 @@ async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData) -> None:
         instance = _recorder(hass)
         existing = set(hass.states.async_entity_ids()) | set(er.async_get(hass).entities.keys())
         file_bytes = await hass.async_add_executor_job(_file_bytes, db_path)
-        def _progress(name: str) -> None:
+
+        def _progress(name: str, fraction: float) -> None:
+            # Called from the executor thread; plain attribute writes are enough here.
             data.step = name
+            data.fraction = fraction
 
         result = await hass.async_add_executor_job(
-            partial(analyze, db_path, file_bytes, existing, float(instance.keep_days), progress=_progress)
+            partial(
+                analyze,
+                db_path,
+                file_bytes,
+                existing,
+                float(instance.keep_days),
+                progress=_progress,
+                auto_purge=bool(getattr(instance, "auto_purge", True)),
+            )
         )
         data.analysis = result
         await data.store.async_save(result)
@@ -119,6 +136,17 @@ def _recorder_settings(hass: HomeAssistant) -> dict:
     }
 
 
+def _current_settings(hass: HomeAssistant, data: KeepwiseData) -> dict:
+    """Saved settings, or, before the first save, what Home Assistant does today."""
+    if data.settings_saved:
+        return data.settings
+    settings = dict(data.settings)
+    keep_days = getattr(_recorder(hass), "keep_days", None)
+    if keep_days:
+        settings["raw_days"] = float(keep_days)
+    return settings
+
+
 @websocket_api.websocket_command({vol.Required("type"): "keepwise/overview"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -133,11 +161,14 @@ async def ws_overview(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
             "running": data.running,
             "running_since": data.started_at if data.running else None,
             "step": data.step if data.running else None,
+            "fraction": data.fraction if data.running else None,
             "steps": list(STEPS),
             "now": time.time(),
             "error": data.error,
             "analysis": data.analysis,
             "disk": disk,
+            "settings": _current_settings(hass, data),
+            "settings_saved": data.settings_saved,
             "recorder": _recorder_settings(hass),
         },
     )
@@ -157,13 +188,38 @@ def ws_analyze(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     connection.send_result(msg["id"], {"running": True})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "keepwise/settings/save", vol.Required("settings"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save_settings(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Save durations and exceptions. Stage 2: nothing is deleted yet."""
+    data: KeepwiseData = hass.data[DOMAIN]
+    try:
+        settings = validate_settings(msg["settings"])
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_settings", str(err))
+        return
+    data.settings = settings
+    data.settings_saved = True
+    await data.settings_store.async_save(settings)
+    connection.send_result(msg["id"], {"settings": settings})
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = KeepwiseData(hass)
     data.analysis = await data.store.async_load()
+    stored = await data.settings_store.async_load()
+    if stored:
+        try:
+            data.settings = validate_settings(stored)
+            data.settings_saved = True
+        except vol.Invalid:
+            _LOGGER.warning("Keepwise settings could not be read, using defaults")
     hass.data[DOMAIN] = data
 
     websocket_api.async_register_command(hass, ws_overview)
     websocket_api.async_register_command(hass, ws_analyze)
+    websocket_api.async_register_command(hass, ws_save_settings)
 
     # The static route cannot be registered twice (e.g. after reloading the entry).
     if not hass.data.get(f"{DOMAIN}_static"):

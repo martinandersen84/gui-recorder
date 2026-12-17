@@ -5,7 +5,7 @@
 Keepwise is a Home Assistant integration that shows how long Home Assistant keeps history and statistics, how much space that takes, and how small your database could be.
 
 > [!NOTE]
-> **Early version (stage 1): read only.** Keepwise reads your recorder database and deletes nothing. Setting durations, exceptions and the nightly cleanup come in the next versions.
+> **Early version (stage 2): settings only.** You can set global durations and exceptions for entities, devices, areas and labels, and Keepwise saves them. Nothing is deleted yet: the nightly cleanup comes in the next version.
 
 ## What it shows
 
@@ -43,7 +43,7 @@ Copy `custom_components/keepwise` into the `custom_components` folder of your Ho
 
 ## How the numbers are calculated
 
-Keepwise opens the database file read-only. Sizes per table come from SQLite's `dbstat` (shown as "measured"); if that is not available they are estimated from row counts. Sizes per entity are estimated from the number of entries. The forecast assumes raw values stay at their current duration and long-term values keep growing as in the last 30 days.
+Keepwise opens the database file read-only. Sizes per table come from SQLite's `dbstat` (shown as "measured"); if that is not available they are estimated from row counts. Sizes per entity are estimated from the number of entries. The forecast assumes raw values stay at their current duration and long-term values keep growing as in the last 30 days. If `auto_purge` is off, raw values are assumed to keep growing as well. The suggestion keeps long-term values for 3 years. Settings are stored in Home Assistant's `.storage/keepwise.settings`.
 
 ## Translations
 

@@ -79,7 +79,7 @@ def test_analyze(tmp_path):
 def test_estimated_sizes_without_dbstat(tmp_path, monkeypatch):
     db = tmp_path / "home-assistant_v2.db"
     _make_db(db)
-    monkeypatch.setattr(analysis, "_sizes_from_dbstat", lambda con, owner: None)
+    monkeypatch.setattr(analysis, "_sizes_from_dbstat", lambda con, pages, progress: None)
     result = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 10.0, now=NOW)
     assert result["sizes_exact"] is False
     assert result["raw_bytes"] > 0
@@ -99,5 +99,29 @@ def test_progress_steps(tmp_path):
     db = tmp_path / "home-assistant_v2.db"
     _make_db(db)
     seen = []
-    analysis.analyze(str(db), db.stat().st_size, set(), 90.0, now=NOW, progress=seen.append)
-    assert tuple(seen) == analysis.STEPS
+    analysis.analyze(str(db), db.stat().st_size, set(), 90.0, now=NOW, progress=lambda s, f: seen.append((s, f)))
+    steps = []
+    for step, _ in seen:
+        if not steps or steps[-1] != step:
+            steps.append(step)
+    assert tuple(steps) == analysis.STEPS
+    fractions = [f for _, f in seen]
+    assert fractions == sorted(fractions)  # never goes backwards
+    assert fractions[-1] == 1.0
+
+
+def test_forecast_without_auto_purge(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    on = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 10.0, now=NOW)
+    off = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 10.0, now=NOW, auto_purge=False)
+    assert off["forecast"]["in_one_year_bytes"] > on["forecast"]["in_one_year_bytes"]
+    assert off["forecast"]["per_month_bytes"] > 0
+
+
+def test_per_entity_entries(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    result = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 90.0, now=NOW)
+    assert result["entities"] == {"sensor.cpu": [3000, 0], "sensor.outdoor": [500, 1440]}
+    assert result["possible"]["long_term_days"] == 3 * 365
