@@ -1,11 +1,13 @@
 """Set up Keepwise in a real (test) Home Assistant and call the panel's websocket API."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.recorder.common import async_wait_recording_done
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 pytest.importorskip("hass_frontend")
@@ -37,7 +39,7 @@ async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_cl
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    await hass.data["keepwise"].task  # first analysis runs on setup
+    await entry.runtime_data.task  # first analysis runs on setup
 
     assert "keepwise" in hass.data["frontend_panels"]
 
@@ -72,7 +74,7 @@ async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_cl
     await client.send_json({"id": 6, "type": "keepwise/analyze"})
     msg = await client.receive_json()
     assert msg["success"]
-    await hass.data["keepwise"].task
+    await entry.runtime_data.task
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert "keepwise" not in hass.data.get("frontend_panels", {})
@@ -97,7 +99,7 @@ async def test_delete_unused(recorder_mock, hass: HomeAssistant, hass_ws_client)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    data = hass.data["keepwise"]
+    data = entry.runtime_data
     await data.task
     assert "sensor.gone" in [u["entity_id"] for u in data.analysis["unused"]]
 
@@ -117,3 +119,90 @@ async def test_delete_unused(recorder_mock, hass: HomeAssistant, hass_ws_client)
     assert data.analysis["entities"].get("sensor.kept")
 
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_delete_safety_checks(recorder_mock, hass: HomeAssistant, hass_ws_client) -> None:
+    """Old calculations, failing integrations and energy statistics block deleting."""
+    hass.states.async_set("sensor.old_meter", "1")
+    hass.states.async_set("sensor.gone", "1")
+    await async_wait_recording_done(hass)
+    hass.states.async_remove("sensor.old_meter")
+    hass.states.async_remove("sensor.gone")
+    await async_wait_recording_done(hass)
+    # sensor.gone is still named on a dashboard.
+    storage = Path(hass.config.path(".storage"))
+    storage.mkdir(exist_ok=True)
+    (storage / "lovelace").write_text('{"data": {"config": {"cards": [{"entity": "sensor.gone"}]}}}')
+
+    entry = MockConfigEntry(domain="keepwise", title="Keepwise")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    data = entry.runtime_data
+    await data.task
+    unused = {u["entity_id"]: u for u in data.analysis["unused"]}
+    assert unused["sensor.gone"]["dashboard"] is True
+    assert unused["sensor.old_meter"]["dashboard"] is False
+    assert unused["sensor.gone"]["last_seen"] is not None
+
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "keepwise/progress"})
+    msg = await client.receive_json()
+    assert msg["success"] and msg["result"]["running"] is False and "analysis" not in msg["result"]
+
+    # A failing integration may hide entities that still exist.
+    broken = MockConfigEntry(domain="broken_integration", title="Broken", state=ConfigEntryState.SETUP_ERROR)
+    broken.add_to_hass(hass)
+    await client.send_json({"id": 2, "type": "keepwise/unused/delete", "entity_ids": ["sensor.gone"]})
+    msg = await client.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "integrations_failing"
+    assert "Broken" in msg["error"]["message"]
+    await hass.config_entries.async_remove(broken.entry_id)
+
+    # Energy dashboard statistics are kept unless asked for explicitly.
+    with patch("custom_components.keepwise.energy_statistic_ids", return_value={"sensor.old_meter"}):
+        await client.send_json({"id": 3, "type": "keepwise/unused/delete", "entity_ids": ["sensor.old_meter"]})
+        msg = await client.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "nothing_to_delete"
+
+    # An old calculation must be refreshed first.
+    data.analysis["generated_at"] -= 2 * 86400
+    await client.send_json({"id": 4, "type": "keepwise/unused/delete", "entity_ids": ["sensor.gone"]})
+    msg = await client.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "analysis_old"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    # Commands stay registered but answer cleanly once Keepwise is unloaded.
+    await client.send_json({"id": 5, "type": "keepwise/overview"})
+    msg = await client.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "not_loaded"
+
+
+async def test_diagnostics(recorder_mock, hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain="keepwise", title="Keepwise")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await entry.runtime_data.task
+    from custom_components.keepwise.diagnostics import async_get_config_entry_diagnostics
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["version"] == "0.4.0"
+    assert "entities" not in result["analysis"] and "unused" not in result["analysis"]
+    assert "db_path" not in result["recorder"]
+
+
+def test_energy_statistic_ids_are_collected() -> None:
+    from custom_components.keepwise.usage import _statistic_ids
+
+    prefs = {
+        "energy_sources": [
+            {"type": "grid", "flow_from": [{"stat_energy_from": "sensor.meter_in", "stat_cost": None}],
+             "flow_to": [{"stat_energy_to": "sensor.meter_out"}]},
+            {"type": "gas", "stat_energy_from": "sensor.gas"},
+        ],
+        "device_consumption": [{"stat_consumption": "sensor.fridge"}],
+    }
+    found: set[str] = set()
+    _statistic_ids(prefs, found)
+    assert found == {"sensor.meter_in", "sensor.meter_out", "sensor.gas", "sensor.fridge"}

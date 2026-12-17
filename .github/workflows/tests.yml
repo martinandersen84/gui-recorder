@@ -30,3 +30,19 @@ jobs:
 
       - name: Run tests
         run: python -m pytest -q -rs
+
+  javascript:
+    name: JavaScript tests (panel helpers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check the panel files parse
+        run: for f in custom_components/keepwise/frontend/*.js; do node --check "$f"; done
+
+      - name: Run tests
+        run: node --test tests/js/*.test.mjs

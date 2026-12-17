@@ -1,4 +1,4 @@
-// Keepwise panel. Stage 2: overview plus settings (durations and exceptions); nothing is deleted.
+// Keepwise panel: overview, settings (durations and exceptions) and deleting unused data.
 // Texts come from translations.js, calculations from model.js.
 // Uses Home Assistant's own elements (ha-card, ha-button, ha-alert, ha-expansion-panel)
 // and theme variables. Own CSS only for layout and the blue/orange highlights.
@@ -23,6 +23,8 @@ import {
 } from "./model.js";
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const REPO = "https://github.com/mooonbooot/keepwise-home-assistant";
+const DAY = 86400;
 const FIELDS = ["raw_days", "long_term_days"];
 
 function fmtNum(n, lang, digits = 0) {
@@ -92,6 +94,9 @@ const STYLE = `
   .savings { flex: none; padding-right: 16px; border-right: 1px solid var(--divider-color); }
   .savings .big { color: var(--success-color, #2e7d32); }
   .confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; border: 1px solid var(--error-color, #db4437); }
+  .unusedhead { display: flex; flex-direction: column; gap: 6px; }
+  .chip.warn { background: var(--warning-color, #ffa600); color: var(--text-primary-color, #fff); }
+  .head a { color: var(--primary-color); }
   .savebar { position: sticky; bottom: 8px; z-index: 2; box-shadow: var(--ha-card-box-shadow, 0 2px 8px rgba(0,0,0,.3)); }
   .buttons { display: flex; gap: 8px; justify-content: flex-end; }
   button.fallback { font: inherit; padding: 6px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-color); cursor: pointer; }
@@ -120,6 +125,10 @@ class KeepwisePanel extends HTMLElement {
     this._unusedSel = new Set(); // unused entities picked for deletion
     this._confirm = false; // the save bar asks before deleting
     this._riskOk = false;
+    this._backupChoice = "backup"; // "backup" or "none" when the last backup is old
+    this._backupInfo = null; // {last: unix time | null, database: bool, available: bool}
+    // Select all skips data that may still be needed.
+    this._skip = { energy: true, dashboard: true, recent: true };
     this._labels = {};
     this._message = null;
     try {
@@ -214,13 +223,65 @@ class KeepwisePanel extends HTMLElement {
       this._data = { error: err.message || String(err) };
     }
     this._render();
-    clearTimeout(this._poll);
-    if (this._data?.running) this._poll = setTimeout(() => this._load(), 2000);
+    this._schedulePoll();
   }
 
-  async _recalculate() {
-    await this._hass.callWS({ type: "keepwise/analyze" });
+  _schedulePoll() {
+    clearTimeout(this._poll);
+    if (this._data?.running) this._poll = setTimeout(() => this._pollProgress(), 2000);
+  }
+
+  /** While a job runs, fetch only its progress; the full data once it is done. */
+  async _pollProgress() {
+    try {
+      const progress = await this._hass.callWS({ type: "keepwise/progress" });
+      if (!progress.running) {
+        await this._load();
+        return;
+      }
+      Object.assign(this._data, progress);
+      const box = this.shadowRoot.querySelector("#progress");
+      if (box) box.innerHTML = this._progressCard(this._data, !this._data.analysis);
+      else this._render();
+    } catch (err) {
+      /* try again with the next poll */
+    }
+    this._schedulePoll();
+  }
+
+  async _recalculate(exact = false) {
+    await this._hass.callWS({ type: "keepwise/analyze", exact });
     await this._load();
+  }
+
+  /** Last Home Assistant backup that contains the database, from the backup integration. */
+  async _loadBackupInfo() {
+    const result = { last: null, database: true, available: true };
+    try {
+      const info = await this._hass.callWS({ type: "backup/info" });
+      for (const b of info.backups || []) {
+        if (b.database_included === false) continue;
+        const ts = Date.parse(b.date) / 1000;
+        if (!Number.isNaN(ts) && (result.last === null || ts > result.last)) result.last = ts;
+      }
+      try {
+        const config = await this._hass.callWS({ type: "backup/config/info" });
+        result.database = config?.config?.create_backup?.include_database !== false;
+        result.configured = (config?.config?.create_backup?.agent_ids || []).length > 0;
+      } catch (e) {
+        /* older Home Assistant */
+      }
+    } catch (err) {
+      result.available = false;
+    }
+    this._backupInfo = result;
+    this._backupChoice = this._backupNeeded() && result.available && result.configured !== false ? "backup" : "none";
+    this._render();
+  }
+
+  _backupNeeded() {
+    const b = this._backupInfo;
+    return !b || b.last === null || Date.now() / 1000 - b.last > 86400;
   }
 
   _onClick(ev) {
@@ -238,8 +299,6 @@ class KeepwisePanel extends HTMLElement {
       this._draft.long_term_days = p.long_term_days;
       this._custom.delete("g|raw_days");
       this._custom.delete("g|long_term_days");
-      // The suggestion also removes unused data, so pick it for deletion too.
-      this._unusedSel = new Set((this._data.analysis.unused || []).map((u) => u.entity_id));
       this._message = null;
       this._render();
     } else if (action === "list") {
@@ -252,6 +311,9 @@ class KeepwisePanel extends HTMLElement {
       this._confirm = true;
       this._riskOk = false;
       this._render();
+      this._loadBackupInfo();
+    } else if (action === "measure") {
+      this._recalculate(true);
     } else if (action === "cancel-confirm") {
       this._confirm = false;
       this._render();
@@ -299,6 +361,13 @@ class KeepwisePanel extends HTMLElement {
     }
   }
 
+  /** Error codes from Home Assistant in plain words. */
+  _errorText(error) {
+    const [code, value] = String(error).split(":");
+    if (code === "delete_incomplete") return this._t("error.delete_incomplete", { count: fmtNum(Number(value), this._lang) });
+    return this._t("error.failed", { error });
+  }
+
   _toggle(set, key) {
     if (set.has(key)) set.delete(key);
     else set.add(key);
@@ -318,6 +387,16 @@ class KeepwisePanel extends HTMLElement {
     this._render();
   }
 
+  /** Whether "Select all" leaves this unused item out (energy, dashboard, recent). */
+  _skipped(item) {
+    const recent = item.last_seen && Date.now() / 1000 - item.last_seen < 30 * DAY;
+    return (this._skip.energy && item.energy) || (this._skip.dashboard && item.dashboard) || (this._skip.recent && recent);
+  }
+
+  _selectable() {
+    return (this._data?.analysis?.unused || []).filter((u) => !this._skipped(u));
+  }
+
   /** Unused entities picked for deletion that are still in the current analysis. */
   _unusedPicked() {
     return (this._data?.analysis?.unused || []).filter((u) => this._unusedSel.has(u.entity_id));
@@ -332,14 +411,23 @@ class KeepwisePanel extends HTMLElement {
         this._draft = clone(result.settings);
       }
       if (picked.length) {
-        await this._hass.callWS({ type: "keepwise/unused/delete", entity_ids: picked.map((u) => u.entity_id) });
+        await this._hass.callWS({
+          type: "keepwise/unused/delete",
+          entity_ids: picked.map((u) => u.entity_id),
+          include_energy: picked.some((u) => u.energy),
+          backup: this._backupNeeded() && this._backupChoice === "backup",
+        });
         this._unusedSel.clear();
         this._message = { type: "success", text: this._t("unused.deleted") };
       } else {
         this._message = { type: "success", text: this._t("actionbar.saved_only") };
       }
     } catch (err) {
-      this._message = { type: "error", text: this._t("actionbar.save_failed", { error: err.message || String(err) }) };
+      const known = ["integrations_failing", "analysis_old", "not_started", "busy", "no_backup"];
+      const text = known.includes(err.code)
+        ? this._t(`error.${err.code}`, { names: err.message || "" })
+        : this._t("actionbar.save_failed", { error: err.message || String(err) });
+      this._message = { type: "error", text };
     }
     this._confirm = false;
     await this._load();
@@ -375,7 +463,9 @@ class KeepwisePanel extends HTMLElement {
 
   _onChange(ev) {
     const el = ev.composedPath()[0];
-    const target = ev.composedPath().find((n) => n.dataset && (n.dataset.field || n.dataset.select || n.dataset.pick || n.dataset.unused || n.dataset.risk));
+    const target = ev.composedPath().find(
+      (n) => n.dataset && (n.dataset.field || n.dataset.select || n.dataset.pick || n.dataset.unused || n.dataset.risk || n.dataset.skip || n.dataset.backup),
+    );
     if (!target) return;
     if (target.dataset.select) {
       const key = target.dataset.select;
@@ -390,9 +480,26 @@ class KeepwisePanel extends HTMLElement {
     if (target.dataset.unused) {
       const key = target.dataset.unused;
       const ids = (this._data?.analysis?.unused || []).map((u) => u.entity_id);
-      if (key === "*") this._unusedSel = new Set(ids.every((i) => this._unusedSel.has(i)) ? [] : ids);
-      else this._toggle(this._unusedSel, key);
+      if (key === "*") {
+        const pickable = this._selectable().map((u) => u.entity_id);
+        this._unusedSel = new Set(pickable.length && pickable.every((i) => this._unusedSel.has(i)) ? [] : pickable);
+      } else this._toggle(this._unusedSel, key);
       this._confirm = false;
+      this._render();
+      return;
+    }
+    if (target.dataset.skip) {
+      this._skip[target.dataset.skip] = !!target.checked;
+      // Drop what the filter now skips from the selection.
+      for (const id of [...this._unusedSel]) {
+        const item = (this._data.analysis.unused || []).find((u) => u.entity_id === id);
+        if (item && this._skipped(item)) this._unusedSel.delete(id);
+      }
+      this._render();
+      return;
+    }
+    if (target.dataset.backup) {
+      this._backupChoice = target.value;
       this._render();
       return;
     }
@@ -486,18 +593,21 @@ class KeepwisePanel extends HTMLElement {
           <h1>${esc(this._t("app.tagline"))}</h1>
           <div class="muted">${esc(this._t("app.description"))}</div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           ${this._button(this._t("help.button"), "help")}
           ${this._button(this._t("language.switch"), "language")}
+          <a href="${REPO}#readme" target="_blank" rel="noopener">${esc(this._t("links.docs"))}</a>
+          <a href="${REPO}/issues/new/choose" target="_blank" rel="noopener">${esc(this._t("links.issue"))}</a>
+          ${d.version ? `<span class="muted">${esc(this._t("app.version", { version: d.version }))}</span>` : ""}
         </div>
       </div>`);
 
     if (this._helpOpen) parts.push(this._helpCard());
 
     if (rec.sqlite === false) parts.push(this._alert("warning", this._t("error.not_sqlite")));
-    if (d.error && d.error !== "not_sqlite") parts.push(this._alert("error", this._t("error.failed", { error: d.error })));
+    if (d.error && d.error !== "not_sqlite") parts.push(this._alert("error", this._errorText(d.error)));
 
-    if (d.running) parts.push(this._progressCard(d, !a));
+    if (d.running) parts.push(`<div id="progress">${this._progressCard(d, !a)}</div>`);
     if (a) {
       if (a.auto_purge === false) parts.push(this._alert("warning", this._t("forecast.no_auto_purge", { size: this._bytes(a.forecast.raw_per_day_bytes * 30) })));
       parts.push(this._possibleCard(a));
@@ -642,35 +752,10 @@ class KeepwisePanel extends HTMLElement {
   }
 
   _durationsCard(a, rec) {
-    if (this._draft) return this._settingsCard(a, rec);
-    const t = (k) => esc(this._t(k));
-    const keep = rec.keep_days ?? a.keep_days;
-    return `
-      <ha-card class="grow2">
-        <div class="content">
-          <h2>${t("global.title_current")}</h2>
-          <div class="muted">${t("global.description")}</div>
-          <div class="row">
-            <div class="panel raw-bg">
-              <div class="raw">${t("raw.title")}</div>
-              <div class="big">${esc(this._days(keep))}</div>
-              <p>${t("raw.description")}</p>
-              <div class="muted">${t("raw.source")}</div>
-            </div>
-            <div class="panel lt-bg">
-              <div class="lt">${t("longterm.title")}</div>
-              <div class="big">${t("duration.forever")}</div>
-              <p>${t("longterm.description")}</p>
-              <div class="muted">${t("longterm.source")}</div>
-            </div>
-          </div>
-          <div class="muted">${t("global.no_longterm_hint_short")}</div>
-          ${this._alert("info", this._t("app.read_only"))}
-        </div>
-      </ha-card>`;
+    return this._draft ? this._settingsCard(a, rec) : "";
   }
 
-  // ----- Settings (stage 2) -----
+  // ----- Settings -----
 
   /** Registries in the shape model.js expects; rebuilt only when Home Assistant's change. */
   _reg() {
@@ -938,13 +1023,39 @@ class KeepwisePanel extends HTMLElement {
 
     let buttons;
     if (this._confirm) {
+      const b = this._backupInfo;
+      const energyCount = picked.filter((u) => u.energy).length;
+      let backupHtml = `<div class="muted">${esc(this._t("backup.checking"))}</div>`;
+      let ready = false;
+      if (b) {
+        const last = b.last ? this._t("backup.last", { date: this._date(b.last) }) : this._t("backup.last_none");
+        if (!this._backupNeeded()) {
+          backupHtml = `<div>${esc(last)}</div>`;
+          ready = true;
+        } else {
+          const canBackup = b.available && b.configured !== false;
+          backupHtml = `
+            <b>${esc(this._t("backup.title_old"))}</b>
+            <div class="muted">${esc(last)}</div>
+            ${b.database ? "" : this._alert("warning", this._t("backup.no_database"))}
+            <label class="check"><input type="radio" name="backup" data-backup="1" value="backup" ${this._backupChoice === "backup" ? "checked" : ""} ${canBackup ? "" : "disabled"}>
+              <span><b>${esc(this._t("backup.full.title"))}</b><br><span class="muted">${esc(this._t(canBackup ? "backup.auto.text" : "backup.unavailable"))}</span></span></label>
+            <label class="check"><input type="radio" name="backup" data-backup="1" value="none" ${this._backupChoice === "none" ? "checked" : ""}>
+              <span><b>${esc(this._t("backup.none.title"))}</b><br><span class="muted">${esc(this._t("backup.none.text"))}</span></span></label>
+            ${this._backupChoice === "none"
+              ? `<label class="check"><input type="checkbox" data-risk="1" ${this._riskOk ? "checked" : ""}><span>${esc(this._t("backup.confirm_risk"))}</span></label>`
+              : ""}`;
+          ready = this._backupChoice === "backup" ? canBackup : this._riskOk;
+        }
+      }
+      const label = b && this._backupNeeded() && this._backupChoice === "backup" ? "backup.backup_continue" : "unused.delete";
       buttons = `
         <div class="confirm">
           <b>${esc(this._t("unused.confirm_title"))}</b>
           <div>${esc(this._t("backup.reason_unused", { count: fmtNum(picked.length, lang), size: this._bytes(unusedBytes) }))} ${esc(this._t("backup.question"))}</div>
-          <div class="muted">${esc(this._t("unused.backup_hint"))}</div>
-          <label class="check"><input type="checkbox" data-risk="1" ${this._riskOk ? "checked" : ""}><span>${esc(this._t("backup.confirm_risk"))}</span></label>
-          <div class="buttons">${this._button(this._t("common.cancel"), "cancel-confirm")}${this._button(this._t("unused.delete"), "save", `variant="danger" appearance="filled" ${this._riskOk ? "" : "disabled"}`)}</div>
+          ${energyCount ? this._alert("warning", this._t("unused.energy_warning", { count: fmtNum(energyCount, lang) })) : ""}
+          ${backupHtml}
+          <div class="buttons">${this._button(this._t("common.cancel"), "cancel-confirm")}${this._button(this._t(label), "save", `variant="danger" appearance="filled" ${ready ? "" : "disabled"}`)}</div>
         </div>`;
     } else {
       const main = picked.length
@@ -1041,7 +1152,7 @@ class KeepwisePanel extends HTMLElement {
       [this._t("details.oldest"), a.oldest_state_ts ? this._date(a.oldest_state_ts) : "–"],
       [this._t("details.file_size"), this._bytes(a.file_bytes)],
       [this._t("details.empty_in_file"), this._bytes(a.free_in_file_bytes)],
-      [this._t("details.sizes"), a.sizes_exact ? this._t("details.sizes_measured") : this._t("details.sizes_estimated")],
+      [this._t("details.sizes"), this._t(`details.sizes_${a.sizes_method || "estimated"}`)],
       [this._t("details.location"), `<span class="mono">${esc(d.recorder?.db_path || "")}</span>`],
       [this._t("details.duration"), `${fmtNum(a.duration_s, lang, 1)} s`],
     ];
@@ -1054,7 +1165,8 @@ class KeepwisePanel extends HTMLElement {
       ${table}
       ${largest ? `<b>${esc(this._t("details.largest"))}</b><table>${largest}</table>` : ""}
       ${status}
-      <div>${this._button(this._t("details.recalculate"), "recalculate", d.running ? "disabled" : "")}</div>`;
+      <div>${this._button(this._t("details.recalculate"), "recalculate", d.running ? "disabled" : "")}
+        ${this._button(this._t("details.measure_exactly"), "measure", d.running ? "disabled" : "")}</div>`;
     return this._expander(this._t("details.title"), body, this._detailsOpen).replace("<ha-expansion-panel", '<ha-expansion-panel id="details"').replace("<details", '<details id="details"');
   }
 
@@ -1062,17 +1174,40 @@ class KeepwisePanel extends HTMLElement {
     const lang = this._lang;
     const items = a.unused || [];
     const picked = this._unusedPicked();
-    const allOn = items.length > 0 && picked.length === items.length;
+    const selectable = this._selectable();
+    const allOn = selectable.length > 0 && selectable.every((u) => this._unusedSel.has(u.entity_id));
+    const now = Date.now() / 1000;
+    const seen = (ts) => {
+      if (!ts) return this._t("unused.never");
+      const days = Math.floor((now - ts) / DAY);
+      if (days < 1) return this._t("unused.seen_today");
+      return days <= 60 ? this._t("unused.seen_ago", { duration: this._duration(days) }) : this._date(ts);
+    };
     const list = items
-      .map((e) => `<label class="exrow"><input type="checkbox" data-unused="${esc(e.entity_id)}" ${this._unusedSel.has(e.entity_id) ? "checked" : ""}>
-          <span class="exname"><span class="mono">${esc(e.entity_id)}</span><br><span class="muted">${esc(this._t("unused.entries", { count: fmtNum(e.state_rows + e.stat_rows, lang) }))}</span></span>
-          <span class="num">${esc(this._bytes(e.bytes))}</span></label>`)
+      .map((e) => {
+        const chips = [
+          e.energy ? `<span class="chip warn">${esc(this._t("unused.chip_energy"))}</span>` : "",
+          e.dashboard ? `<span class="chip warn">${esc(this._t("unused.chip_dashboard"))}</span>` : "",
+        ].join(" ");
+        return `<label class="exrow"><input type="checkbox" data-unused="${esc(e.entity_id)}" ${this._unusedSel.has(e.entity_id) ? "checked" : ""}>
+          <span class="exname"><span class="mono">${esc(e.entity_id)}</span> ${chips}<br>
+            <span class="muted">${esc(this._t("unused.entries", { count: fmtNum(e.state_rows + e.stat_rows, lang) }))} · ${esc(this._t("unused.last_seen", { when: seen(e.last_seen) }))}</span></span>
+          <span class="num">${esc(this._bytes(e.bytes))}</span></label>`;
+      })
       .join("");
+    const count = (pred) => items.filter(pred).length;
+    const skip = (key, n) =>
+      n ? `<label class="check"><input type="checkbox" data-skip="${key}" ${this._skip[key] ? "checked" : ""}><span>${esc(this._t(`unused.skip_${key}`, { count: fmtNum(n, lang) }))}</span></label>` : "";
     const head = items.length
-      ? `<label class="check"><input type="checkbox" data-unused="*" ${allOn ? "checked" : ""}>
-          <span>${esc(this._t("unused.select_all"))} · <span class="muted">${esc(picked.length
-            ? this._t("unused.selected", { count: fmtNum(picked.length, lang), size: this._bytes(picked.reduce((n, u) => n + u.bytes, 0)) })
-            : this._t("unused.summary", { count: fmtNum(items.length, lang), size: this._bytes(a.unused_bytes) }))}</span></span></label>`
+      ? `<div class="unusedhead">
+          <label class="check"><input type="checkbox" data-unused="*" ${allOn ? "checked" : ""}>
+            <span>${esc(this._t("unused.select_all"))} · <span class="muted">${esc(picked.length
+              ? this._t("unused.selected", { count: fmtNum(picked.length, lang), size: this._bytes(picked.reduce((n, u) => n + u.bytes, 0)) })
+              : this._t("unused.summary", { count: fmtNum(items.length, lang), size: this._bytes(a.unused_bytes) }))}</span></span></label>
+          ${skip("energy", count((u) => u.energy))}
+          ${skip("dashboard", count((u) => u.dashboard))}
+          ${skip("recent", count((u) => u.last_seen && now - u.last_seen < 30 * DAY))}
+        </div>`
       : "";
     return `
       <ha-card>

@@ -1,0 +1,43 @@
+name: Report a problem
+description: Something in Keepwise does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: keepwise_version
+    attributes:
+      label: Keepwise version
+      description: Shown at the top right of the Keepwise panel.
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About.
+    validations:
+      required: true
+  - type: input
+    id: db_size
+    attributes:
+      label: Database size
+      description: Shown in the Keepwise panel, e.g. 25 GB.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Settings → Devices & services → Keepwise → ⋮ → Download diagnostics, then drag the file here.
+        It contains settings and sizes, no entity names.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Lines from Settings → System → Logs that mention keepwise.
+      render: text

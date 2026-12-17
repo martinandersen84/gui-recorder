@@ -79,6 +79,7 @@ def test_analyze(tmp_path):
 def test_estimated_sizes_without_dbstat(tmp_path, monkeypatch):
     db = tmp_path / "home-assistant_v2.db"
     _make_db(db)
+    monkeypatch.setattr(analysis, "_sizes_from_btree_pages", lambda path, con, progress: None)
     monkeypatch.setattr(analysis, "_sizes_from_dbstat", lambda con, pages, progress: None)
     result = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 10.0, now=NOW)
     assert result["sizes_exact"] is False
@@ -125,3 +126,57 @@ def test_per_entity_entries(tmp_path):
     result = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 90.0, now=NOW)
     assert result["entities"] == {"sensor.cpu": [3000, 0], "sensor.outdoor": [500, 1440]}
     assert result["possible"]["long_term_days"] == 3 * 365
+
+
+def test_page_count_matches_dbstat(tmp_path):
+    """Counting b-tree pages gives the same sizes as dbstat, also for deep trees."""
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE state_attributes (attributes_id INTEGER PRIMARY KEY, shared_attrs TEXT)")
+    con.executemany(
+        "INSERT INTO states (metadata_id, state, last_updated_ts) VALUES (?, ?, ?)",
+        [(1, "x" * 20, NOW - i) for i in range(150_000)],
+    )
+    con.executemany("INSERT INTO state_attributes (shared_attrs) VALUES (?)", [("{}" * 50,) for _ in range(20_000)])
+    con.commit()
+    con.close()
+
+    ro = analysis._open_read_only(str(db))
+    try:
+        prog = analysis._Progress(None)
+        counted = analysis._sizes_from_btree_pages(str(db), ro, prog)
+        measured = analysis._sizes_from_dbstat(ro, 0, prog)
+    finally:
+        ro.close()
+    if measured is None:  # SQLite without dbstat
+        return
+    assert counted == measured
+    assert counted["states"] > 1_000_000  # several levels deep
+
+    fast = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu"}, 90.0, now=NOW)
+    exact = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu"}, 90.0, now=NOW, exact=True)
+    assert fast["sizes_method"] == "pages" and exact["sizes_method"] == "dbstat"
+    assert fast["raw_bytes"] == exact["raw_bytes"]
+
+
+def test_page_count_rejects_other_files(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    ro = analysis._open_read_only(str(db))
+    try:
+        broken = tmp_path / "broken.db"
+        broken.write_bytes(b"not a database" * 100)
+        assert analysis._sizes_from_btree_pages(str(broken), ro, analysis._Progress(None)) is None
+    finally:
+        ro.close()
+
+
+def test_unused_last_seen(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    result = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 90.0, now=NOW)
+    (deleted,) = result["unused"]
+    # Raw values are newer (15 days) than the long-term values (100 days).
+    assert deleted["last_seen"] == NOW - 15 * DAY
+    assert result["format"] == analysis.FORMAT_VERSION

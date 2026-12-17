@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+import os
 import sqlite3
 import time
+from typing import TypedDict
 
 # Tables whose rows follow purge_keep_days ("raw values").
 RAW_TABLES = {
@@ -20,10 +22,9 @@ RAW_TABLES = {
     "event_data",
     "event_types",
     "statistics_short_term",
-    "recorder_runs",
-    "schema_changes",
-    "migration_changes",
 }
+# Everything else (recorder_runs, schema_changes, migration_changes and unknown
+# tables) is tiny bookkeeping and is counted with the raw values.
 # Tables with long-term statistics (hourly mean/min/max, kept forever by default).
 LONG_TERM_TABLES = {"statistics", "statistics_meta", "statistics_runs"}
 
@@ -48,11 +49,71 @@ _STEP_SHARE = {"sizes": 0.6, "entities": 0.3, "statistics": 0.09, "forecast": 0.
 
 ProgressCallback = Callable[[str, float], None]
 
+# Version of the stored analysis format; older analyses are calculated again.
+FORMAT_VERSION = 2
+
+
+class UnusedItem(TypedDict, total=False):
+    entity_id: str
+    state_rows: int
+    stat_rows: int
+    bytes: int
+    last_seen: float | None  # newest raw value or long-term value (unix time)
+    energy: bool  # added by __init__: used in the energy dashboard
+    dashboard: bool  # added by __init__: named in a dashboard
+
+
+class Forecast(TypedDict):
+    in_one_year_bytes: int
+    per_month_bytes: int
+    raw_per_day_bytes: int
+    long_term_per_day_bytes: int
+
+
+class Possible(TypedDict):
+    raw_days: float
+    long_term_days: int
+    bytes: int
+
+
+class Analysis(TypedDict):
+    """What analyze() returns; this is what the panel receives."""
+
+    format: int
+    generated_at: float
+    duration_s: float
+    sizes_exact: bool
+    sizes_method: str  # "pages", "dbstat" or "estimated"
+    file_bytes: int
+    used_bytes: int
+    free_in_file_bytes: int
+    raw_bytes: int
+    long_term_bytes: int
+    unused_bytes: int
+    unused_raw_bytes: int
+    unused_long_term_bytes: int
+    state_rows: int
+    stat_rows: int
+    unused_state_rows: int
+    entities_with_history: int
+    oldest_state_ts: float | None
+    oldest_statistic_ts: float | None
+    raw_days_covered: float
+    keep_days: float
+    auto_purge: bool
+    bytes_per_state: float
+    bytes_per_stat: float
+    forecast: Forecast
+    possible: Possible
+    unused: list[UnusedItem]
+    largest: list[dict]
+    entities: dict[str, list[int]]  # entity id -> [raw entries, long-term entries]
+
 
 @dataclass
 class _Sizes:
     by_table: dict[str, int]
-    exact: bool
+    method: str  # "pages", "dbstat" or "estimated"
 
 
 class _Progress:
@@ -86,18 +147,92 @@ class _Progress:
 def _open_read_only(db_path: str) -> sqlite3.Connection:
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30, check_same_thread=False)
     con.execute("PRAGMA query_only = 1")
+    con.execute("PRAGMA mmap_size = 268435456")  # read through memory mapping, a bit faster
     return con
 
 
-def _btrees(con: sqlite3.Connection) -> list[tuple[str, str]]:
-    """All tables and indexes with a b-tree, as (name, table it belongs to)."""
+def _btrees(con: sqlite3.Connection) -> list[tuple[str, str, int]]:
+    """All tables and indexes with a b-tree, as (name, table it belongs to, root page)."""
     return [
-        (name, tbl)
+        (name, tbl, int(rootpage))
         for name, tbl, rootpage in con.execute(
             "SELECT name, tbl_name, rootpage FROM sqlite_master WHERE type IN ('table', 'index')"
         )
         if rootpage
-    ] + [("sqlite_schema", "sqlite_schema")]
+    ] + [("sqlite_schema", "sqlite_schema", 1)]
+
+
+_LEAF_PAGES = (10, 13)  # index leaf, table leaf
+_INTERIOR_PAGES = (2, 5)  # index interior, table interior
+
+
+def _sizes_from_btree_pages(db_path: str, con: sqlite3.Connection, progress: _Progress) -> dict[str, int] | None:
+    """Count the pages of every b-tree by reading only its interior pages.
+
+    A table or index is a b-tree whose leaves (about 99 % of the file) all sit at the
+    same depth. Interior pages list their children, so the leaves can be counted
+    without reading them. Overflow pages of very large rows and changes still in the
+    -wal file are not counted; for a size overview that does not matter.
+    Returns None if the file does not look as expected (dbstat is used then).
+    """
+    trees = _btrees(con)
+    by_table: dict[str, int] = {}
+    try:
+        with open(db_path, "rb") as f:
+            header = f.read(100)
+            if header[:16] != b"SQLite format 3\x00":
+                return None
+            page_size = int.from_bytes(header[16:18], "big")
+            page_size = 65536 if page_size == 1 else page_size
+            file_pages = os.fstat(f.fileno()).st_size // page_size
+
+            def page(number: int) -> tuple[bytes, int]:
+                if not 1 <= number <= file_pages:
+                    raise ValueError(f"page {number} outside the file")
+                f.seek((number - 1) * page_size)
+                return f.read(page_size), (100 if number == 1 else 0)
+
+            def children(data: bytes, start: int) -> list[int]:
+                cells = int.from_bytes(data[start + 3 : start + 5], "big")
+                result = []
+                for i in range(cells):
+                    pointer = int.from_bytes(data[start + 12 + 2 * i : start + 14 + 2 * i], "big")
+                    result.append(int.from_bytes(data[pointer : pointer + 4], "big"))
+                result.append(int.from_bytes(data[start + 8 : start + 12], "big"))
+                return result
+
+            counted = 0
+            for i, (_name, table, root) in enumerate(trees, 1):
+                level = [root]
+                pages = 0
+                while level:
+                    pages += len(level)
+                    counted += len(level)
+                    if counted > file_pages:
+                        raise ValueError("more pages than the file has")
+                    below: list[int] = []
+                    for number in level:
+                        data, start = page(number)
+                        kind = data[start]
+                        if kind in _LEAF_PAGES:
+                            continue
+                        if kind not in _INTERIOR_PAGES:
+                            raise ValueError(f"unexpected page type {kind}")
+                        below.extend(children(data, start))
+                    if below:
+                        # All leaves have the same depth: if the first child is a leaf,
+                        # all children are, and they need not be read.
+                        data, start = page(below[0])
+                        if data[start] in _LEAF_PAGES:
+                            pages += len(below)
+                            counted += len(below)
+                            below = []
+                    level = below
+                by_table[table] = by_table.get(table, 0) + pages * page_size
+                progress.update(i / len(trees))
+    except (OSError, ValueError):
+        return None
+    return by_table
 
 
 def _has_table(con: sqlite3.Connection, name: str) -> bool:
@@ -108,14 +243,24 @@ def _has_table(con: sqlite3.Connection, name: str) -> bool:
 
 
 def _sizes_from_dbstat(con: sqlite3.Connection, used_pages: int, progress: _Progress) -> dict[str, int] | None:
-    """Measure every b-tree page by page, so progress can be reported as we go."""
+    """Measure every b-tree with SQLite's dbstat (reads the whole file, exact)."""
     try:
         con.execute("SELECT 1 FROM dbstat LIMIT 1").fetchall()
     except sqlite3.Error:
         return None
+    trees = _btrees(con)
     by_table: dict[str, int] = {}
+    try:
+        # One row per b-tree (SQLite 3.31+).
+        for i, (name, table, _root) in enumerate(trees, 1):
+            size = _scalar(con, "SELECT pgsize FROM dbstat WHERE name = ? AND aggregate = 1", (name,))
+            by_table[table] = by_table.get(table, 0) + int(size or 0)
+            progress.update(i / len(trees))
+        return by_table
+    except sqlite3.Error:
+        by_table = {}
     pages_seen = 0
-    for name, table in _btrees(con):
+    for name, table, _root in trees:
         cursor = con.execute("SELECT pgsize FROM dbstat WHERE name = ?", (name,))
         while rows := cursor.fetchmany(20000):
             by_table[table] = by_table.get(table, 0) + sum(r[0] or 0 for r in rows)
@@ -135,11 +280,17 @@ def _sizes_estimated(con: sqlite3.Connection, used_bytes: int) -> dict[str, int]
     return {table: int(used_bytes * w / total) for table, w in weights.items()}
 
 
-def _table_sizes(con: sqlite3.Connection, used_bytes: int, page_size: int, progress: _Progress) -> _Sizes:
-    exact = _sizes_from_dbstat(con, used_bytes // page_size if page_size else 0, progress)
-    if exact is not None:
-        return _Sizes(exact, True)
-    return _Sizes(_sizes_estimated(con, used_bytes), False)
+def _table_sizes(
+    db_path: str, con: sqlite3.Connection, used_bytes: int, page_size: int, progress: _Progress, exact: bool
+) -> _Sizes:
+    if not exact:
+        counted = _sizes_from_btree_pages(db_path, con, progress)
+        if counted is not None:
+            return _Sizes(counted, "pages")
+    measured = _sizes_from_dbstat(con, used_bytes // page_size if page_size else 0, progress)
+    if measured is not None:
+        return _Sizes(measured, "dbstat")
+    return _Sizes(_sizes_estimated(con, used_bytes), "estimated")
 
 
 def _count_per_id(
@@ -157,13 +308,32 @@ def _count_per_id(
 
 
 def _rows_per_entity(con: sqlite3.Connection, progress: _Progress) -> dict[str, int]:
-    if not _has_table(con, "states"):
+    if not (_has_table(con, "states") and _has_table(con, "states_meta")):
         return {}
-    if _has_table(con, "states_meta"):
-        ids = list(con.execute("SELECT metadata_id, entity_id FROM states_meta"))
-        return _count_per_id(con, ids, "SELECT COUNT(*) FROM states WHERE metadata_id = ?", progress)
-    # Very old schema without states_meta.
-    return {e: int(c) for e, c in con.execute("SELECT entity_id, COUNT(*) FROM states GROUP BY entity_id") if e}
+    ids = list(con.execute("SELECT metadata_id, entity_id FROM states_meta"))
+    return _count_per_id(con, ids, "SELECT COUNT(*) FROM states WHERE metadata_id = ?", progress)
+
+
+def _last_seen(con: sqlite3.Connection, entity_id: str) -> float | None:
+    """Time of the newest raw value or long-term value of an entity."""
+    newest = None
+    if _has_table(con, "states") and _has_table(con, "states_meta"):
+        newest = _scalar(
+            con,
+            "SELECT MAX(last_updated_ts) FROM states WHERE metadata_id IN "
+            "(SELECT metadata_id FROM states_meta WHERE entity_id = ?)",
+            (entity_id,),
+        )
+    if _has_table(con, "statistics") and _has_table(con, "statistics_meta"):
+        stat = _scalar(
+            con,
+            "SELECT MAX(start_ts) FROM statistics WHERE metadata_id IN "
+            "(SELECT id FROM statistics_meta WHERE statistic_id = ?)",
+            (entity_id,),
+        )
+        if stat is not None and (newest is None or stat > newest):
+            newest = stat
+    return None if newest is None else float(newest)
 
 
 def _statistics_rows_per_id(con: sqlite3.Connection, progress: _Progress) -> dict[str, int]:
@@ -213,7 +383,8 @@ def analyze(
     now: float | None = None,
     progress: ProgressCallback | None = None,
     auto_purge: bool = True,
-) -> dict:
+    exact: bool = False,
+) -> Analysis:
     """Analyse the database and return plain numbers for the panel.
 
     file_bytes is the size of the .db file plus its -wal and -shm files.
@@ -221,6 +392,8 @@ def analyze(
     progress, if given, is called with (step, overall fraction 0..1) while the
     analysis runs (see STEPS); it runs in the calling thread.
     auto_purge False means Home Assistant never deletes old raw values.
+    exact True measures sizes with dbstat (reads the whole file) instead of
+    counting b-tree pages.
     """
     now = time.time() if now is None else now
     started = time.monotonic()
@@ -234,7 +407,7 @@ def analyze(
         used_bytes = max(0, page_count - free_pages) * page_size
 
         prog.start("sizes")
-        sizes = _table_sizes(con, used_bytes, page_size, prog)
+        sizes = _table_sizes(db_path, con, used_bytes, page_size, prog, exact)
         prog.start("entities")
         state_rows = _rows_per_entity(con, prog)
         prog.start("statistics")
@@ -259,6 +432,10 @@ def analyze(
                 )
                 or 0
             )
+        unused_ids = {e for e in state_rows if e not in existing_entity_ids} | {
+            s for s in stat_rows if ":" not in s and s not in existing_entity_ids
+        }
+        last_seen = {e: _last_seen(con, e) for e in unused_ids}
     finally:
         con.close()
 
@@ -276,7 +453,7 @@ def analyze(
     bytes_per_stat = (long_term_bytes / total_stat_rows) if total_stat_rows else 0
 
     # Unused data: history of entities Home Assistant no longer knows.
-    unused: dict[str, dict] = {}
+    unused: dict[str, UnusedItem] = {}
     for entity_id, rows in state_rows.items():
         if entity_id not in existing_entity_ids:
             unused.setdefault(entity_id, {"entity_id": entity_id, "state_rows": 0, "stat_rows": 0})["state_rows"] = rows
@@ -288,6 +465,7 @@ def analyze(
     unused_list = []
     for item in unused.values():
         item["bytes"] = int(item["state_rows"] * bytes_per_state + item["stat_rows"] * bytes_per_stat)
+        item["last_seen"] = last_seen.get(item["entity_id"])
         unused_list.append(item)
     unused_list.sort(key=lambda x: x["bytes"], reverse=True)
     unused_state_rows = sum(x["state_rows"] for x in unused_list)
@@ -332,9 +510,11 @@ def analyze(
     prog.update(1.0, force=True)
 
     return {
+        "format": FORMAT_VERSION,
         "generated_at": now,
         "duration_s": round(time.monotonic() - started, 1),
-        "sizes_exact": sizes.exact,
+        "sizes_exact": sizes.method != "estimated",
+        "sizes_method": sizes.method,
         "file_bytes": file_bytes,
         "used_bytes": used_bytes,
         "free_in_file_bytes": free_in_file,
