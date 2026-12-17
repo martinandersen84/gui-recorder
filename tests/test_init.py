@@ -83,3 +83,37 @@ async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_cl
     await hass.async_block_till_done()
     assert "keepwise.analysis" not in hass_storage
     assert "keepwise.settings" not in hass_storage
+
+
+async def test_delete_unused(recorder_mock, hass: HomeAssistant, hass_ws_client) -> None:
+    hass.states.async_set("sensor.gone", "1")
+    hass.states.async_set("sensor.gone", "2")
+    hass.states.async_set("sensor.kept", "3")
+    await async_wait_recording_done(hass)
+    hass.states.async_remove("sensor.gone")
+    await async_wait_recording_done(hass)
+
+    entry = MockConfigEntry(domain="keepwise", title="Keepwise")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    data = hass.data["keepwise"]
+    await data.task
+    assert "sensor.gone" in [u["entity_id"] for u in data.analysis["unused"]]
+
+    client = await hass_ws_client(hass)
+    # Entities that still exist are never deleted.
+    await client.send_json({"id": 1, "type": "keepwise/unused/delete", "entity_ids": ["sensor.kept"]})
+    msg = await client.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "nothing_to_delete"
+
+    await client.send_json({"id": 2, "type": "keepwise/unused/delete", "entity_ids": ["sensor.gone", "sensor.kept"]})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["entity_ids"] == ["sensor.gone"]
+    await data.task
+    assert data.error is None
+    assert "sensor.gone" not in [u["entity_id"] for u in data.analysis["unused"]]
+    assert data.analysis["entities"].get("sensor.kept")
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

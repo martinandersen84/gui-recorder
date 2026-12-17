@@ -84,6 +84,14 @@ const STYLE = `
   div.member { grid-template-columns: 1fr auto auto auto; }
   .bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; border-radius: 8px; background: var(--secondary-background-color); }
   .resulthead { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .exhead { padding: 0 0 4px; border-bottom: none; font-size: 13px; }
+  .exhead .raw, .exhead .lt { width: 190px; }
+  .sel select { border-color: currentColor; border-width: 2px; }
+  .exrow .sel select { width: 190px; }
+  .saverow { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+  .savings { flex: none; padding-right: 16px; border-right: 1px solid var(--divider-color); }
+  .savings .big { color: var(--success-color, #2e7d32); }
+  .confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; border: 1px solid var(--error-color, #db4437); }
   .savebar { position: sticky; bottom: 8px; z-index: 2; box-shadow: var(--ha-card-box-shadow, 0 2px 8px rgba(0,0,0,.3)); }
   .buttons { display: flex; gap: 8px; justify-content: flex-end; }
   button.fallback { font: inherit; padding: 6px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-color); cursor: pointer; }
@@ -108,6 +116,10 @@ class KeepwisePanel extends HTMLElement {
     this._picks = new Set(); // checked members in expanded search results
     this._query = "";
     this._sort = "size";
+    this._filter = "all";
+    this._unusedSel = new Set(); // unused entities picked for deletion
+    this._confirm = false; // the save bar asks before deleting
+    this._riskOk = false;
     this._labels = {};
     this._message = null;
     try {
@@ -226,10 +238,22 @@ class KeepwisePanel extends HTMLElement {
       this._draft.long_term_days = p.long_term_days;
       this._custom.delete("g|raw_days");
       this._custom.delete("g|long_term_days");
+      // The suggestion also removes unused data, so pick it for deletion too.
+      this._unusedSel = new Set((this._data.analysis.unused || []).map((u) => u.entity_id));
       this._message = null;
       this._render();
     } else if (action === "list") {
       this._custom.delete(target.dataset.field);
+      this._render();
+    } else if (action === "filter") {
+      this._filter = target.dataset.filter;
+      this._renderResults();
+    } else if (action === "confirm") {
+      this._confirm = true;
+      this._riskOk = false;
+      this._render();
+    } else if (action === "cancel-confirm") {
+      this._confirm = false;
       this._render();
     } else if (action === "sort") {
       this._sort = target.dataset.sort;
@@ -248,7 +272,7 @@ class KeepwisePanel extends HTMLElement {
       this._toggle(this._openGroups, target.dataset.key);
       this._render();
     } else if (action === "own-values") {
-      this._addExceptions([{ kind: "entity", id: target.dataset.id }], false);
+      this._addExceptions([{ kind: "entity", id: target.dataset.id }]);
     } else if (action === "remove-selected") {
       this._draft.exceptions = this._draft.exceptions.filter((e) => !this._selected.has(exceptionKey(e.kind, e.id)));
       this._selected.clear();
@@ -284,30 +308,41 @@ class KeepwisePanel extends HTMLElement {
     return !!this._draft && !!this._saved && JSON.stringify(this._draft) !== JSON.stringify(this._saved);
   }
 
-  _addExceptions(items, clearSearch = true) {
+  _addExceptions(items) {
     const have = new Set(this._draft.exceptions.map((e) => exceptionKey(e.kind, e.id)));
     for (const item of items) {
       if (have.has(exceptionKey(item.kind, item.id))) continue;
       this._draft.exceptions.push({ kind: item.kind, id: item.id, raw_days: null, long_term_days: null });
     }
-    if (clearSearch) {
-      this._query = "";
-      this._openResults.clear();
-    }
     this._message = null;
     this._render();
   }
 
+  /** Unused entities picked for deletion that are still in the current analysis. */
+  _unusedPicked() {
+    return (this._data?.analysis?.unused || []).filter((u) => this._unusedSel.has(u.entity_id));
+  }
+
   async _save() {
+    const picked = this._unusedPicked();
     try {
-      const result = await this._hass.callWS({ type: "keepwise/settings/save", settings: this._draft });
-      this._saved = clone(result.settings);
-      this._draft = clone(result.settings);
-      this._message = { type: "success", text: this._t("actionbar.saved_only") };
+      if (this._dirty) {
+        const result = await this._hass.callWS({ type: "keepwise/settings/save", settings: this._draft });
+        this._saved = clone(result.settings);
+        this._draft = clone(result.settings);
+      }
+      if (picked.length) {
+        await this._hass.callWS({ type: "keepwise/unused/delete", entity_ids: picked.map((u) => u.entity_id) });
+        this._unusedSel.clear();
+        this._message = { type: "success", text: this._t("unused.deleted") };
+      } else {
+        this._message = { type: "success", text: this._t("actionbar.saved_only") };
+      }
     } catch (err) {
       this._message = { type: "error", text: this._t("actionbar.save_failed", { error: err.message || String(err) }) };
     }
-    this._render();
+    this._confirm = false;
+    await this._load();
   }
 
   // Field keys: "g|<field>" for global values, "x|<kind>|<id>|<field>" for exceptions,
@@ -340,7 +375,7 @@ class KeepwisePanel extends HTMLElement {
 
   _onChange(ev) {
     const el = ev.composedPath()[0];
-    const target = ev.composedPath().find((n) => n.dataset && (n.dataset.field || n.dataset.select || n.dataset.pick));
+    const target = ev.composedPath().find((n) => n.dataset && (n.dataset.field || n.dataset.select || n.dataset.pick || n.dataset.unused || n.dataset.risk));
     if (!target) return;
     if (target.dataset.select) {
       const key = target.dataset.select;
@@ -349,6 +384,20 @@ class KeepwisePanel extends HTMLElement {
         const on = !all.every((k) => this._selected.has(k));
         this._selected = new Set(on ? all : []);
       } else this._toggle(this._selected, key);
+      this._render();
+      return;
+    }
+    if (target.dataset.unused) {
+      const key = target.dataset.unused;
+      const ids = (this._data?.analysis?.unused || []).map((u) => u.entity_id);
+      if (key === "*") this._unusedSel = new Set(ids.every((i) => this._unusedSel.has(i)) ? [] : ids);
+      else this._toggle(this._unusedSel, key);
+      this._confirm = false;
+      this._render();
+      return;
+    }
+    if (target.dataset.risk) {
+      this._riskOk = !!target.checked;
       this._render();
       return;
     }
@@ -450,13 +499,14 @@ class KeepwisePanel extends HTMLElement {
 
     if (d.running) parts.push(this._progressCard(d, !a));
     if (a) {
-      parts.push(`<div class="row">${this._forecastCard(a)}${this._possibleCard(a)}</div>`);
-      parts.push(`<div class="row">${this._durationsCard(a, rec)}<div style="display:flex;flex-direction:column;gap:16px">${this._spaceCard(a, d)}${this._previewCard(a)}</div></div>`);
+      if (a.auto_purge === false) parts.push(this._alert("warning", this._t("forecast.no_auto_purge", { size: this._bytes(a.forecast.raw_per_day_bytes * 30) })));
+      parts.push(this._possibleCard(a));
+      parts.push(`<div class="row">${this._durationsCard(a, rec)}${this._spaceCard(a, d)}</div>`);
       parts.push(this._exceptionsCard(a));
       parts.push(this._unusedCard(a));
     }
     if (this._message) parts.push(`<div>${this._alert(this._message.type, this._message.text)}${this._button(this._t("common.ok"), "dismiss")}</div>`);
-    if (this._dirty) parts.push(this._saveBar());
+    if (a && !d.running && (this._dirty || this._unusedPicked().length)) parts.push(this._saveBar(a));
 
     clearInterval(this._tick);
     this._tick = null;
@@ -563,43 +613,6 @@ class KeepwisePanel extends HTMLElement {
       </ha-card>`;
   }
 
-  _forecastCard(a) {
-    const now = a.file_bytes;
-    const year = Math.max(0, a.forecast.in_one_year_bytes + (now - a.raw_bytes - a.long_term_bytes));
-    const perMonth = a.forecast.per_month_bytes;
-    // Less than 2 % change over a year reads as "stays about the same".
-    const stable = Math.abs(perMonth * 12) < 0.02 * now;
-    const growthText = stable
-      ? this._t("forecast.unchanged.stable")
-      : perMonth >= 0
-        ? this._t("forecast.unchanged.growth", { size: this._bytes(perMonth) })
-        : this._t("forecast.unchanged.shrink", { size: this._bytes(-perMonth) });
-    const why = a.auto_purge === false
-      ? this._alert("warning", this._t("forecast.no_auto_purge", { size: this._bytes(a.forecast.raw_per_day_bytes * 30) }))
-      : `<div class="muted">${esc(this._t("forecast.unchanged.why", { days: this._duration(a.keep_days), size: this._bytes(a.forecast.long_term_per_day_bytes * 365) }))}</div>`;
-    // Simple line from today to one year, scaled to the larger value.
-    const max = Math.max(now, year) || 1;
-    const y = (v) => (60 - (v / max) * 50).toFixed(1);
-    const line = `M0 ${y(now)} L200 ${y(year)}`;
-    return `
-      <ha-card>
-        <div class="content">
-          <div class="muted">${esc(this._t("forecast.unchanged.title"))}</div>
-          <div class="big">${esc(this._bytes(year))}</div>
-          <div class="muted">${esc(growthText)}</div>
-          <svg viewBox="0 0 200 64" preserveAspectRatio="none" style="width:100%;height:72px" role="img" aria-label="${esc(this._t("forecast.chart_label", { today: this._bytes(now), year: this._bytes(year) }))}">
-            <path d="${line} L200 64 L0 64 Z" fill="${COLORS.raw}" opacity="0.12"></path>
-            <path d="${line}" stroke="${COLORS.raw}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"></path>
-          </svg>
-          <div style="display:flex;justify-content:space-between" class="muted">
-            <span>${esc(this._t("forecast.today", { size: this._bytes(now) }))}</span>
-            <span>${esc(this._t("forecast.in_12_months", { size: this._bytes(year) }))}</span>
-          </div>
-          ${why}
-        </div>
-      </ha-card>`;
-  }
-
   _possibleCard(a) {
     const now = a.file_bytes;
     const possible = Math.min(now, a.possible.bytes);
@@ -702,14 +715,20 @@ class KeepwisePanel extends HTMLElement {
           ${this._button(this._t("duration.back_to_list"), "list", `data-field="${esc(key)}" title="${esc(this._t("duration.back_to_list_tooltip"))}"`)}
         </span>`;
     }
-    // A custom value stays visible as its own entry in the list.
-    if (value != null && !options.includes(value)) {
-      options = [...options, value].sort((x, y) => (x === 0 ? Infinity : x) - (y === 0 ? Infinity : y));
+    // A custom value and the inherited value stay visible as their own entries, in order.
+    const order = (x, y) => (x === 0 ? Infinity : x) - (y === 0 ? Infinity : y);
+    for (const extra of [value, inherit?.days]) {
+      if (extra != null && !options.includes(extra)) options = [...options, extra].sort(order);
     }
     const opts = [];
     if (key.startsWith("b|")) opts.push(`<option value="none" selected>${esc(label)}</option>`);
-    if (inherit) opts.push(`<option value="inherit" ${value == null ? "selected" : ""}>${esc(inherit)}</option>`);
     for (const o of options) {
+      if (inherit && o === inherit.days) {
+        // The value this exception would get anyway: marked in place, picking it means "inherit".
+        const selected = value == null || value === o;
+        opts.push(`<option value="inherit" ${selected ? "selected" : ""} style="font-weight:bold">${esc(inherit.text)}</option>`);
+        continue;
+      }
       const text = o === HA_DEFAULT[key.split("|").pop()] && key.startsWith("g|")
         ? this._t("duration.ha_default_suffix", { duration: this._duration(o) })
         : this._duration(o);
@@ -749,28 +768,6 @@ class KeepwisePanel extends HTMLElement {
       </ha-card>`;
   }
 
-  _previewCard(a) {
-    if (!this._dirty) return "";
-    const reg = this._reg();
-    const now = previewBytes(a, this._saved, reg);
-    const next = previewBytes(a, this._draft, reg);
-    if (now == null || next == null) return "";
-    const current = a.used_bytes - a.unused_bytes;
-    const newSize = Math.max(0, current + (next - now));
-    const pct = current ? Math.round((Math.abs(newSize - current) / current) * 100) : 0;
-    const smaller = newSize <= current;
-    const growth = this._draft.long_term_days === 0 ? a.forecast.long_term_per_day_bytes * 365 : 0;
-    return `
-      <ha-card>
-        <div class="content">
-          <h2>${esc(this._t("preview.title"))}</h2>
-          <div class="big">${esc(this._t("preview.new_size", { new: this._bytes(newSize), current: this._bytes(current) }))}</div>
-          <div class="muted">${esc(this._t(smaller ? "preview.smaller" : "preview.larger", { percent: fmtNum(pct, this._lang) }))}</div>
-          ${growth > 0 ? `<div class="muted">${esc(this._t("preview.longterm_growth", { size: this._bytes(growth) }))}</div>` : ""}
-        </div>
-      </ha-card>`;
-  }
-
   _exceptionsCard(a) {
     if (!this._draft) return "";
     const t = (k, v) => esc(this._t(k, v));
@@ -783,8 +780,8 @@ class KeepwisePanel extends HTMLElement {
     const bulk = nSel
       ? `<div class="bulk">
           <b>${t("exceptions.selected", { count: fmtNum(nSel, this._lang) })}</b>
-          ${this._durationSelect("b|raw_days", null, RAW_OPTIONS, { label: this._t("exceptions.bulk_raw") })}
-          ${this._durationSelect("b|long_term_days", null, LONG_TERM_OPTIONS, { label: this._t("exceptions.bulk_longterm") })}
+          <span class="raw sel">${this._durationSelect("b|raw_days", null, RAW_OPTIONS, { label: this._t("exceptions.bulk_raw") })}</span>
+          <span class="lt sel">${this._durationSelect("b|long_term_days", null, LONG_TERM_OPTIONS, { label: this._t("exceptions.bulk_longterm") })}</span>
           ${this._button(this._t("exceptions.remove"), "remove-selected")}
         </div>`
       : "";
@@ -800,7 +797,7 @@ class KeepwisePanel extends HTMLElement {
           <h3>${t("exceptions.list_title", { count: fmtNum(excs.length, this._lang) })}</h3>
           ${excs.length
             ? `<label class="check"><input type="checkbox" data-select="*" ${allSel ? "checked" : ""}><span class="muted">${t("exceptions.select_label", { name: "" }).trim()}</span></label>
-               ${bulk}<div class="exlist">${rows}</div>`
+               ${bulk}<div class="exlist"><div class="exrow exhead"><span class="exname"></span><span class="raw">${t("raw.title")}</span><span class="lt">${t("longterm.title")}</span></div>${rows}</div>`
             : `<div class="muted">${t("exceptions.empty")}</div>`}
           <div class="muted">${t("exceptions.precedence")}</div>
         </div>
@@ -812,15 +809,16 @@ class KeepwisePanel extends HTMLElement {
     const name = this._name(exc.kind, exc.id);
     const members = membersOf(exc.kind, exc.id, reg);
     const bytes = members.reduce((n, eid) => n + this._sizeOf(eid), 0);
-    const inheritText = (field) => {
-      if (exc.kind !== "entity") return this._t("duration.global_suffix", { duration: this._duration(this._draft[field]) });
-      const inh = inherited(exc.id, field, this._draft, reg);
-      if (inh.source === "global") return this._t("duration.global_suffix", { duration: this._duration(inh.days) });
-      return this._t(`exceptions.same_as_${inh.source}`, { duration: this._duration(inh.days) });
+    const inheritOf = (field) => {
+      const inh = exc.kind === "entity" ? inherited(exc.id, field, this._draft, reg) : { days: this._draft[field], source: "global" };
+      const text = inh.source === "global"
+        ? this._t("duration.global_suffix", { duration: this._duration(inh.days) })
+        : this._t(`exceptions.same_as_${inh.source}`, { duration: this._duration(inh.days) });
+      return { days: inh.days, text };
     };
     const sel = (field, options) =>
       this._durationSelect(`x|${exc.kind}|${exc.id}|${field}`, exc[field], options, {
-        inherit: inheritText(field),
+        inherit: inheritOf(field),
         label: this._t(field === "raw_days" ? "raw.title" : "longterm.title"),
       });
     const open = this._openGroups.has(key);
@@ -851,8 +849,8 @@ class KeepwisePanel extends HTMLElement {
         <span class="chip">${esc(this._t(`kind.${exc.kind}`))}</span>
         <span class="exname">${esc(name)}${exc.kind === "entity" ? `<br><span class="mono muted">${esc(exc.id)}</span>` : ""}</span>
         <span class="num">${esc(this._bytes(bytes))}</span>
-        <span class="raw">${sel("raw_days", RAW_OPTIONS)}</span>
-        <span class="lt">${sel("long_term_days", LONG_TERM_OPTIONS)}</span>
+        <span class="raw sel">${sel("raw_days", RAW_OPTIONS)}</span>
+        <span class="lt sel">${sel("long_term_days", LONG_TERM_OPTIONS)}</span>
         ${toggle}
       </div>${memberList}`;
   }
@@ -867,7 +865,10 @@ class KeepwisePanel extends HTMLElement {
     }
     const reg = this._reg();
     const limit = 30;
-    const { items, total } = search(this._query, reg, (eid) => this._sizeOf(eid), limit, this._sort);
+    const all = search(this._query, reg, (eid) => this._sizeOf(eid), 100000, this._sort).items;
+    const filtered = this._filter === "all" ? all : all.filter((it) => it.kind === this._filter);
+    const items = filtered.slice(0, limit);
+    const total = filtered.length;
     const have = indexExceptions(this._draft);
     const lang = this._lang;
     const count = total === 0 ? this._t("exceptions.results_none") : this._t(total === 1 ? "exceptions.results_one" : "exceptions.results_other", { count: fmtNum(total, lang) });
@@ -905,24 +906,65 @@ class KeepwisePanel extends HTMLElement {
       })
       .join("");
     box.innerHTML = `
-      <div class="resulthead"><span class="muted">${esc(count)}</span><span>${esc(this._t("exceptions.sort"))} ${sortBtn("size", "exceptions.sort_size")} ${sortBtn("name", "exceptions.sort_name")}</span></div>
+      <div class="resulthead"><span class="muted">${esc(count)}</span>
+        <span>${esc(this._t("exceptions.filter"))} ${["all", "entity", "device", "area", "label"].map((k) => this._button(this._t(`exceptions.filter_${k}`), "filter", `data-filter="${k}" ${this._filter === k ? "disabled" : ""}`)).join(" ")}</span>
+        <span>${esc(this._t("exceptions.sort"))} ${sortBtn("size", "exceptions.sort_size")} ${sortBtn("name", "exceptions.sort_name")}</span></div>
       <div class="exlist">${rows}</div>
       ${total > limit ? `<div class="muted">${esc(this._t("exceptions.more_results", { count: limit }))}</div>` : ""}`;
   }
 
-  _saveBar() {
+  _saveBar(a) {
     const s = this._saved, d = this._draft;
+    const lang = this._lang;
     const changes = [];
     if (s.raw_days !== d.raw_days) changes.push(this._t("actionbar.change_raw", { from: this._duration(s.raw_days), to: this._duration(d.raw_days) }));
     if (s.long_term_days !== d.long_term_days) changes.push(this._t("actionbar.change_longterm", { from: this._duration(s.long_term_days), to: this._duration(d.long_term_days) }));
     if (JSON.stringify(s.exceptions) !== JSON.stringify(d.exceptions)) changes.push(this._t("actionbar.change_exceptions"));
     if (s.nightly !== d.nightly) changes.push(this._t("nightly.title"));
+    const picked = this._unusedPicked();
+    const unusedBytes = picked.reduce((n, u) => n + u.bytes, 0);
+    if (picked.length) changes.push(this._t("actionbar.change_unused", { count: fmtNum(picked.length, lang), size: this._bytes(unusedBytes) }));
+
+    // Savings: unused data now, plus what the new durations remove once the cleanup runs.
+    const reg = this._reg();
+    const before = this._dirty ? previewBytes(a, s, reg) : null;
+    const after = this._dirty ? previewBytes(a, d, reg) : null;
+    const durations = before != null && after != null ? before - after : 0;
+    const total = unusedBytes + Math.max(0, durations);
+    const notes = [];
+    if (picked.length) notes.push(this._t("actionbar.savings_unused", { size: this._bytes(unusedBytes) }));
+    if (durations > 0) notes.push(this._t("actionbar.savings_durations", { size: this._bytes(durations) }));
+    if (durations < 0) notes.push(this._t("actionbar.savings_larger", { size: this._bytes(-durations) }));
+
+    let buttons;
+    if (this._confirm) {
+      buttons = `
+        <div class="confirm">
+          <b>${esc(this._t("unused.confirm_title"))}</b>
+          <div>${esc(this._t("backup.reason_unused", { count: fmtNum(picked.length, lang), size: this._bytes(unusedBytes) }))} ${esc(this._t("backup.question"))}</div>
+          <div class="muted">${esc(this._t("unused.backup_hint"))}</div>
+          <label class="check"><input type="checkbox" data-risk="1" ${this._riskOk ? "checked" : ""}><span>${esc(this._t("backup.confirm_risk"))}</span></label>
+          <div class="buttons">${this._button(this._t("common.cancel"), "cancel-confirm")}${this._button(this._t("unused.delete"), "save", `variant="danger" appearance="filled" ${this._riskOk ? "" : "disabled"}`)}</div>
+        </div>`;
+    } else {
+      const main = picked.length
+        ? this._button(this._t(this._dirty ? "actionbar.save_delete" : "unused.delete"), "confirm", 'variant="danger" appearance="filled"')
+        : this._button(this._t("actionbar.save"), "save", 'variant="brand" appearance="filled"');
+      buttons = `<div class="buttons">${this._dirty ? this._button(this._t("actionbar.discard"), "discard") : ""}${main}</div>`;
+    }
     return `
       <ha-card class="savebar">
         <div class="content">
-          <div><b>${esc(this._t("actionbar.unsaved"))}</b>${changes.length ? `: ${esc(changes.join(" · "))}` : ""}</div>
-          <div class="muted">${esc(this._t("actionbar.save_hint"))}</div>
-          <div class="buttons">${this._button(this._t("actionbar.discard"), "discard")}${this._button(this._t("actionbar.save"), "save", 'variant="brand" appearance="filled" raised')}</div>
+          <div class="saverow">
+            ${total > 0 ? `<div class="savings"><div class="muted">${esc(this._t("actionbar.savings_title"))}</div><div class="big">${esc(this._bytes(total))}</div></div>` : ""}
+            <div style="flex:1 1 300px">
+              <div><b>${esc(this._t("actionbar.unsaved"))}</b></div>
+              <div>${changes.map((c) => esc(c)).join("<br>")}</div>
+              ${notes.length ? `<div class="muted">${notes.map((n) => esc(n)).join("<br>")}</div>` : ""}
+              ${this._dirty ? `<div class="muted">${esc(this._t("actionbar.save_hint"))}</div>` : ""}
+            </div>
+          </div>
+          ${buttons}
         </div>
       </ha-card>`;
   }
@@ -1018,16 +1060,27 @@ class KeepwisePanel extends HTMLElement {
 
   _unusedCard(a) {
     const lang = this._lang;
-    const list = (a.unused || [])
-      .map((e) => `<tr><td><span class="mono">${esc(e.entity_id)}</span><br><span class="muted">${esc(this._t("unused.entries", { count: fmtNum(e.state_rows + e.stat_rows, lang) }))}</span></td><td class="num">${esc(this._bytes(e.bytes))}</td></tr>`)
+    const items = a.unused || [];
+    const picked = this._unusedPicked();
+    const allOn = items.length > 0 && picked.length === items.length;
+    const list = items
+      .map((e) => `<label class="exrow"><input type="checkbox" data-unused="${esc(e.entity_id)}" ${this._unusedSel.has(e.entity_id) ? "checked" : ""}>
+          <span class="exname"><span class="mono">${esc(e.entity_id)}</span><br><span class="muted">${esc(this._t("unused.entries", { count: fmtNum(e.state_rows + e.stat_rows, lang) }))}</span></span>
+          <span class="num">${esc(this._bytes(e.bytes))}</span></label>`)
       .join("");
+    const head = items.length
+      ? `<label class="check"><input type="checkbox" data-unused="*" ${allOn ? "checked" : ""}>
+          <span>${esc(this._t("unused.select_all"))} · <span class="muted">${esc(picked.length
+            ? this._t("unused.selected", { count: fmtNum(picked.length, lang), size: this._bytes(picked.reduce((n, u) => n + u.bytes, 0)) })
+            : this._t("unused.summary", { count: fmtNum(items.length, lang), size: this._bytes(a.unused_bytes) }))}</span></span></label>`
+      : "";
     return `
       <ha-card>
         <div class="content">
           <h2>${esc(this._t("unused.title"))} <span class="chip">${esc(this._bytes(a.unused_bytes))}</span></h2>
           <div class="muted">${esc(this._t("unused.description"))}</div>
-          ${list ? `<table>${list}</table>` : `<div>${esc(this._t("unused.empty"))}</div>`}
-          ${list ? `<div class="muted">${esc(this._t("unused.delete_later"))}</div>` : ""}
+          ${list ? `${head}<div class="exlist">${list}</div>` : `<div>${esc(this._t("unused.empty"))}</div>`}
+          ${list ? `<div class="muted">${esc(this._t("unused.delete_hint"))} ${esc(this._t("unused.space_note"))}</div>` : ""}
         </div>
       </ha-card>`;
   }

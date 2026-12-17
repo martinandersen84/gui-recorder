@@ -22,7 +22,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .analysis import STEPS, analyze
+from .analysis import STEPS, analyze, count_states
 from .settings import SETTINGS_KEY, SETTINGS_VERSION, default_settings, validate_settings
 from .const import (
     DOMAIN,
@@ -58,6 +58,9 @@ class KeepwiseData:
     @property
     def running(self) -> bool:
         return self.task is not None and not self.task.done()
+
+
+DELETE_TIMEOUT = 3600  # seconds to wait for the recorder before calculating again
 
 
 def _recorder(hass: HomeAssistant):
@@ -162,7 +165,7 @@ async def ws_overview(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
             "running_since": data.started_at if data.running else None,
             "step": data.step if data.running else None,
             "fraction": data.fraction if data.running else None,
-            "steps": list(STEPS),
+            "steps": ["delete", *STEPS] if data.step == "delete" else list(STEPS),
             "now": time.time(),
             "error": data.error,
             "analysis": data.analysis,
@@ -186,6 +189,68 @@ def ws_analyze(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
             _async_run_analysis(hass, data), "keepwise_analysis"
         )
     connection.send_result(msg["id"], {"running": True})
+
+
+async def _async_delete_unused(hass: HomeAssistant, data: KeepwiseData, entity_ids: list[str]) -> None:
+    """Delete all history of entities that no longer exist, then calculate again.
+
+    Uses Home Assistant's own tools: recorder.purge_entities for raw values and the
+    recorder's clear_statistics for long-term values.
+    """
+    data.error = None
+    data.step = "delete"
+    data.fraction = 0.0
+    try:
+        db_path = _sqlite_path(hass)
+        if db_path is None:
+            raise RuntimeError("not_sqlite")
+        instance = _recorder(hass)
+        total = await hass.async_add_executor_job(count_states, db_path, entity_ids)
+        await hass.services.async_call(
+            "recorder", "purge_entities", {"entity_id": entity_ids, "keep_days": 0}, blocking=True
+        )
+        # The recorder deletes in batches and queues itself again until done.
+        deadline = time.monotonic() + DELETE_TIMEOUT
+        while True:
+            await instance.async_block_till_done()
+            left = await hass.async_add_executor_job(count_states, db_path, entity_ids)
+            data.fraction = 0.9 * (1 - left / total) if total else 0.9
+            if left == 0 or time.monotonic() > deadline:
+                break
+            await asyncio.sleep(2)
+        instance.async_clear_statistics(entity_ids)
+        await instance.async_block_till_done()
+        data.fraction = 1.0
+    except Exception as err:  # noqa: BLE001 - shown in the panel
+        _LOGGER.exception("Keepwise could not delete unused data")
+        data.error = str(err)
+        return
+    data.started_at = time.time()
+    await _async_run_analysis(hass, data)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "keepwise/unused/delete", vol.Required("entity_ids"): [str]}
+)
+@websocket_api.require_admin
+@callback
+def ws_delete_unused(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Delete the history of selected unused entities (only ones that really no longer exist)."""
+    data: KeepwiseData = hass.data[DOMAIN]
+    if data.running:
+        connection.send_error(msg["id"], "busy", "A calculation or deletion is already running")
+        return
+    existing = set(hass.states.async_entity_ids()) | set(er.async_get(hass).entities.keys())
+    known_unused = {item["entity_id"] for item in (data.analysis or {}).get("unused", [])}
+    entity_ids = sorted({e for e in msg["entity_ids"] if e in known_unused and e not in existing})
+    if not entity_ids:
+        connection.send_error(msg["id"], "nothing_to_delete", "None of these entities is unused")
+        return
+    data.started_at = time.time()
+    data.task = hass.async_create_background_task(
+        _async_delete_unused(hass, data, entity_ids), "keepwise_delete_unused"
+    )
+    connection.send_result(msg["id"], {"entity_ids": entity_ids})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "keepwise/settings/save", vol.Required("settings"): dict})
@@ -223,6 +288,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     websocket_api.async_register_command(hass, ws_overview)
     websocket_api.async_register_command(hass, ws_analyze)
     websocket_api.async_register_command(hass, ws_save_settings)
+    websocket_api.async_register_command(hass, ws_delete_unused)
 
     # The static route cannot be registered twice (e.g. after reloading the entry).
     if not hass.data.get(f"{DOMAIN}_static"):
