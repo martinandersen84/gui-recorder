@@ -180,3 +180,31 @@ def test_unused_last_seen(tmp_path):
     # Raw values are newer (15 days) than the long-term values (100 days).
     assert deleted["last_seen"] == NOW - 15 * DAY
     assert result["format"] == analysis.FORMAT_VERSION
+
+
+def test_page_count_reads_wal(tmp_path):
+    """Changes that are still only in the -wal file are counted too."""
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    writer = sqlite3.connect(db)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("PRAGMA wal_autocheckpoint=0")
+    writer.executemany(
+        "INSERT INTO states (metadata_id, state, last_updated_ts) VALUES (?, ?, ?)",
+        [(2, "y" * 30, NOW - i) for i in range(120_000)],
+    )
+    writer.commit()
+    try:
+        assert (tmp_path / "home-assistant_v2.db-wal").stat().st_size > 1_000_000
+        ro = analysis._open_read_only(str(db))
+        try:
+            prog = analysis._Progress(None)
+            counted = analysis._sizes_from_btree_pages(str(db), ro, prog)
+            measured = analysis._sizes_from_dbstat(ro, 0, prog)
+        finally:
+            ro.close()
+        assert counted is not None
+        if measured is not None:
+            assert counted == measured
+    finally:
+        writer.close()

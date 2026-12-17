@@ -97,6 +97,8 @@ const STYLE = `
   .unusedhead { display: flex; flex-direction: column; gap: 6px; }
   .chip.warn { background: var(--warning-color, #ffa600); color: var(--text-primary-color, #fff); }
   .head a { color: var(--primary-color); }
+  .pickedline { padding-left: 16px; border-left: 3px solid var(--error-color, #db4437); }
+  .buttons.start { justify-content: flex-start; flex-wrap: nowrap; }
   .savebar { position: sticky; bottom: 8px; z-index: 2; box-shadow: var(--ha-card-box-shadow, 0 2px 8px rgba(0,0,0,.3)); }
   .buttons { display: flex; gap: 8px; justify-content: flex-end; }
   button.fallback { font: inherit; padding: 6px 14px; border-radius: 18px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-color); cursor: pointer; }
@@ -123,6 +125,7 @@ class KeepwisePanel extends HTMLElement {
     this._sort = "size";
     this._filter = "all";
     this._unusedSel = new Set(); // unused entities picked for deletion
+    this._unusedAll = false; // "Select all" is on: the selection follows the filters
     this._confirm = false; // the save bar asks before deleting
     this._riskOk = false;
     this._backupChoice = "backup"; // "backup" or "none" when the last backup is old
@@ -228,7 +231,10 @@ class KeepwisePanel extends HTMLElement {
 
   _schedulePoll() {
     clearTimeout(this._poll);
-    if (this._data?.running) this._poll = setTimeout(() => this._pollProgress(), 2000);
+    const d = this._data;
+    if (d?.running) this._poll = setTimeout(() => this._pollProgress(), 2000);
+    // No calculation yet and none running: Home Assistant is still starting. Ask again.
+    else if (d && !d.analysis && !d.error && d.recorder?.sqlite !== false) this._poll = setTimeout(() => this._load(), 5000);
   }
 
   /** While a job runs, fetch only its progress; the full data once it is done. */
@@ -240,9 +246,13 @@ class KeepwisePanel extends HTMLElement {
         return;
       }
       Object.assign(this._data, progress);
-      const box = this.shadowRoot.querySelector("#progress");
-      if (box) box.innerHTML = this._progressCard(this._data, !this._data.analysis);
-      else this._render();
+      const bar = this.shadowRoot.querySelector("#pbar");
+      if (bar) {
+        // Only the numbers change, so the spinner keeps turning and nothing jumps.
+        bar.value = progress.fraction || 0;
+        this.shadowRoot.querySelector("#pstep").textContent = this._stepText(this._data);
+        this.shadowRoot.querySelector("#ptext").textContent = this._progressText(this._data);
+      } else this._render();
     } catch (err) {
       /* try again with the next poll */
     }
@@ -301,6 +311,7 @@ class KeepwisePanel extends HTMLElement {
       this._custom.delete("g|long_term_days");
       // Also pick unused data, but only what "Select all" would pick (the filters stay safe).
       this._unusedSel = new Set(this._selectable().map((u) => u.entity_id));
+      this._unusedAll = true;
       this._message = null;
       this._render();
     } else if (action === "list") {
@@ -420,6 +431,7 @@ class KeepwisePanel extends HTMLElement {
           backup: this._backupNeeded() && this._backupChoice === "backup",
         });
         this._unusedSel.clear();
+        this._unusedAll = false;
         this._message = { type: "success", text: this._t("unused.deleted") };
       } else {
         this._message = { type: "success", text: this._t("actionbar.saved_only") };
@@ -483,19 +495,27 @@ class KeepwisePanel extends HTMLElement {
       const key = target.dataset.unused;
       const ids = (this._data?.analysis?.unused || []).map((u) => u.entity_id);
       if (key === "*") {
-        const pickable = this._selectable().map((u) => u.entity_id);
-        this._unusedSel = new Set(pickable.length && pickable.every((i) => this._unusedSel.has(i)) ? [] : pickable);
-      } else this._toggle(this._unusedSel, key);
+        this._unusedAll = !this._unusedAll;
+        this._unusedSel = new Set(this._unusedAll ? this._selectable().map((u) => u.entity_id) : []);
+      } else {
+        this._toggle(this._unusedSel, key);
+        if (!this._unusedSel.has(key)) this._unusedAll = false;
+      }
       this._confirm = false;
       this._render();
       return;
     }
     if (target.dataset.skip) {
       this._skip[target.dataset.skip] = !!target.checked;
-      // Drop what the filter now skips from the selection.
-      for (const id of [...this._unusedSel]) {
-        const item = (this._data.analysis.unused || []).find((u) => u.entity_id === id);
-        if (item && this._skipped(item)) this._unusedSel.delete(id);
+      if (this._unusedAll) {
+        // "Select all" is on: select exactly what the filters now allow.
+        this._unusedSel = new Set(this._selectable().map((u) => u.entity_id));
+      } else {
+        // Drop what the filter now skips from the selection.
+        for (const id of [...this._unusedSel]) {
+          const item = (this._data.analysis.unused || []).find((u) => u.entity_id === id);
+          if (item && this._skipped(item)) this._unusedSel.delete(id);
+        }
       }
       this._render();
       return;
@@ -610,6 +630,7 @@ class KeepwisePanel extends HTMLElement {
     if (d.error && d.error !== "not_sqlite") parts.push(this._alert("error", this._errorText(d.error)));
 
     if (d.running) parts.push(`<div id="progress">${this._progressCard(d, !a)}</div>`);
+    else if (this._data && !a && !d.error && rec.sqlite !== false) parts.push(this._waitingCard());
     if (a) {
       if (a.auto_purge === false) parts.push(this._alert("warning", this._t("forecast.no_auto_purge", { size: this._bytes(a.forecast.raw_per_day_bytes * 30) })));
       parts.push(this._possibleCard(a));
@@ -620,18 +641,6 @@ class KeepwisePanel extends HTMLElement {
     if (this._message) parts.push(`<div>${this._alert(this._message.type, this._message.text)}${this._button(this._t("common.ok"), "dismiss")}</div>`);
     if (a && !d.running && (this._dirty || this._unusedPicked().length)) parts.push(this._saveBar(a));
 
-    clearInterval(this._tick);
-    this._tick = null;
-    if (d.running && d.running_since) {
-      // Count the elapsed time locally between polls; the server sends its own clock.
-      const startLocal = Date.now() / 1000 - (d.now - d.running_since);
-      const update = () => {
-        const el = this.shadowRoot.querySelector("#elapsed");
-        if (el) el.textContent = this._t("progress.elapsed", { time: this._clock(Date.now() / 1000 - startLocal) });
-      };
-      this._tick = setInterval(update, 1000);
-      queueMicrotask(update);
-    }
 
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
@@ -672,12 +681,18 @@ class KeepwisePanel extends HTMLElement {
     return `<span class="spin" aria-hidden="true"></span>`;
   }
 
-  _progressCard(d, firstRun) {
+  _stepText(d) {
     const steps = d.steps || [];
     const index = steps.indexOf(d.step);
-    const stepText = index < 0
+    return index < 0
       ? this._t("progress.starting")
       : this._t("progress.step", { current: index + 1, total: steps.length, name: this._t(`progress.${d.step}`) });
+  }
+
+  _progressCard(d, firstRun) {
+    // Started at: the server's start time, shown in the browser's clock.
+    const started = d.running_since ? Date.now() / 1000 - (d.now - d.running_since) : null;
+    const time = started ? new Date(started * 1000).toLocaleTimeString(this._lang === "de" ? "de-DE" : "en-US", { hour: "2-digit", minute: "2-digit" }) : "";
     return `
       <ha-card>
         <div class="content" role="status" aria-live="polite">
@@ -685,13 +700,26 @@ class KeepwisePanel extends HTMLElement {
             ${this._spinner()}
             <div>
               <div><b>${esc(firstRun ? this._t("details.first_run") : this._t("details.calculating"))}</b></div>
-              <div>${esc(stepText)}</div>
-              <div class="muted" id="elapsed"></div>
+              <div id="pstep">${esc(this._stepText(d))}</div>
+              <div class="muted">${esc(time ? this._t("progress.started", { time }) : "")}</div>
             </div>
           </div>
-          <progress max="1" value="${d.fraction || 0}" style="width:100%;accent-color:var(--primary-color)"></progress>
-          <div class="muted">${esc(this._progressText(d))}</div>
+          <progress id="pbar" max="1" value="${d.fraction || 0}" style="width:100%;accent-color:var(--primary-color)"></progress>
+          <div class="muted" id="ptext">${esc(this._progressText(d))}</div>
           <div class="muted">${esc(this._t("progress.can_close"))}</div>
+        </div>
+      </ha-card>`;
+  }
+
+  /** Waiting for Home Assistant to finish starting before the first calculation. */
+  _waitingCard() {
+    return `
+      <ha-card>
+        <div class="content" role="status">
+          <div style="display:flex;align-items:center;gap:16px">
+            ${this._spinner()}
+            <div><b>${esc(this._t("details.first_run"))}</b><div class="muted">${esc(this._t("progress.waiting"))}</div></div>
+          </div>
         </div>
       </ha-card>`;
   }
@@ -1167,8 +1195,7 @@ class KeepwisePanel extends HTMLElement {
       ${table}
       ${largest ? `<b>${esc(this._t("details.largest"))}</b><table>${largest}</table>` : ""}
       ${status}
-      <div>${this._button(this._t("details.recalculate"), "recalculate", d.running ? "disabled" : "")}
-        ${this._button(this._t("details.measure_exactly"), "measure", d.running ? "disabled" : "")}</div>`;
+      <div class="buttons start">${this._button(this._t("details.recalculate"), "recalculate", d.running ? "disabled" : "")}${this._button(this._t("details.measure_exactly"), "measure", d.running ? "disabled" : "")}</div>`;
     return this._expander(this._t("details.title"), body, this._detailsOpen).replace("<ha-expansion-panel", '<ha-expansion-panel id="details"').replace("<details", '<details id="details"');
   }
 
@@ -1177,7 +1204,8 @@ class KeepwisePanel extends HTMLElement {
     const items = a.unused || [];
     const picked = this._unusedPicked();
     const selectable = this._selectable();
-    const allOn = selectable.length > 0 && selectable.every((u) => this._unusedSel.has(u.entity_id));
+    const allOn = this._unusedAll && selectable.length > 0;
+    const pickedBytes = picked.reduce((n, u) => n + u.bytes, 0);
     const now = Date.now() / 1000;
     const seen = (ts) => {
       if (!ts) return this._t("unused.never");
@@ -1203,9 +1231,7 @@ class KeepwisePanel extends HTMLElement {
     const head = items.length
       ? `<div class="unusedhead">
           <label class="check"><input type="checkbox" data-unused="*" ${allOn ? "checked" : ""}>
-            <span>${esc(this._t("unused.select_all"))} · <span class="muted">${esc(picked.length
-              ? this._t("unused.selected", { count: fmtNum(picked.length, lang), size: this._bytes(picked.reduce((n, u) => n + u.bytes, 0)) })
-              : this._t("unused.summary", { count: fmtNum(items.length, lang), size: this._bytes(a.unused_bytes) }))}</span></span></label>
+            <span>${esc(this._t("unused.select_all"))}</span></label>
           ${skip("energy", count((u) => u.energy))}
           ${skip("dashboard", count((u) => u.dashboard))}
           ${skip("recent", count((u) => u.last_seen && now - u.last_seen < 30 * DAY))}
@@ -1214,8 +1240,9 @@ class KeepwisePanel extends HTMLElement {
     return `
       <ha-card>
         <div class="content">
-          <h2>${esc(this._t("unused.title"))} <span class="chip">${esc(this._bytes(a.unused_bytes))}</span></h2>
-          <div class="muted">${esc(this._t("unused.description"))}</div>
+          <h2>${esc(this._t("unused.title"))} · ${esc(this._bytes(a.unused_bytes))}</h2>
+          <div class="muted">${esc(this._t("unused.description"))} ${esc(this._t("unused.summary", { count: fmtNum(items.length, lang), size: this._bytes(a.unused_bytes) }))}</div>
+          ${picked.length ? `<div class="pickedline"><div class="muted">${esc(this._t("unused.to_delete"))}</div><div class="big">${esc(this._bytes(pickedBytes))}</div><div class="muted">${esc(this._t("unused.picked_count", { count: fmtNum(picked.length, lang) }))}</div></div>` : ""}
           ${list ? `${head}<div class="exlist">${list}</div>` : `<div>${esc(this._t("unused.empty"))}</div>`}
           ${list ? `<div class="muted">${esc(this._t("unused.delete_hint"))} ${esc(this._t("unused.space_note"))}</div>` : ""}
         </div>

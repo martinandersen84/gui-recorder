@@ -11,9 +11,9 @@
   - checks the last Home Assistant backup and can create one first;
   - blocked while integrations fail to load, while Home Assistant starts, or when the calculation is older than 24 hours;
   - lists what was deleted in a notification and the log.
-- Much faster calculation: table sizes are counted from the file structure instead of reading the whole file. "Measure exactly" in the details still reads everything.
+- Much faster calculation: table sizes are counted from the file structure (including changes still in the -wal file) instead of reading the whole file. "Measure exactly" in the details still reads everything.
 - The first calculation waits until Home Assistant has started.
-- Progress bar with percent and remaining time.
+- Progress bar with percent, remaining time and start time; it updates smoothly and appears while Home Assistant is still starting.
 - Links to the documentation and to report a problem; diagnostics download.
 
 ## 0.1.0

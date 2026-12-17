@@ -7,6 +7,7 @@ It opens its own read-only connection and never writes to the database.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+import contextlib
 from dataclasses import dataclass
 import os
 import sqlite3
@@ -45,7 +46,8 @@ SUGGESTED_LONG_TERM_DAYS = 3 * 365
 # Steps of an analysis, in order, with their share of the progress bar.
 # Measuring the tables reads the whole file, so it gets the biggest share.
 STEPS = ("sizes", "entities", "statistics", "forecast")
-_STEP_SHARE = {"sizes": 0.6, "entities": 0.3, "statistics": 0.09, "forecast": 0.01}
+# Counting entries per entity reads the big states index, so it gets the biggest share.
+_STEP_SHARE = {"sizes": 0.05, "entities": 0.7, "statistics": 0.2, "forecast": 0.05}
 
 ProgressCallback = Callable[[str, float], None]
 
@@ -166,31 +168,82 @@ _LEAF_PAGES = (10, 13)  # index leaf, table leaf
 _INTERIOR_PAGES = (2, 5)  # index interior, table interior
 
 
+_WAL_MAGIC = (0x377F0682, 0x377F0683)
+
+
+def _wal_pages(wal_path: str, page_size: int) -> tuple[dict[int, int], int]:
+    """Pages in the -wal file that are newer than the main file.
+
+    Home Assistant writes changes to the -wal file first; they reach the main file
+    later. Returns {page number: offset of its newest committed copy} and the
+    database size in pages after the last commit (0 if there is no usable -wal).
+    """
+    try:
+        f = open(wal_path, "rb")  # noqa: SIM115 - closed below
+    except OSError:
+        return {}, 0
+    with f:
+        header = f.read(32)
+        if len(header) < 32 or int.from_bytes(header[0:4], "big") not in _WAL_MAGIC:
+            return {}, 0
+        if int.from_bytes(header[8:12], "big") != page_size:
+            return {}, 0
+        salts = header[16:24]
+        committed: dict[int, int] = {}
+        pending: dict[int, int] = {}
+        db_pages = 0
+        offset = 32
+        frame = 24 + page_size
+        while True:
+            f.seek(offset)
+            head = f.read(24)
+            if len(head) < 24 or head[8:16] != salts:
+                break  # end of the current -wal generation
+            number = int.from_bytes(head[0:4], "big")
+            pending[number] = offset + 24
+            commit_size = int.from_bytes(head[4:8], "big")
+            if commit_size:
+                # Only frames up to a commit are part of the database.
+                committed.update(pending)
+                pending = {}
+                db_pages = commit_size
+            offset += frame
+    return committed, db_pages
+
+
 def _sizes_from_btree_pages(db_path: str, con: sqlite3.Connection, progress: _Progress) -> dict[str, int] | None:
     """Count the pages of every b-tree by reading only its interior pages.
 
     A table or index is a b-tree whose leaves (about 99 % of the file) all sit at the
     same depth. Interior pages list their children, so the leaves can be counted
-    without reading them. Overflow pages of very large rows and changes still in the
-    -wal file are not counted; for a size overview that does not matter.
+    without reading them. Pages that Home Assistant has only written to the -wal file
+    so far are read from there. Overflow pages of very large rows are not counted;
+    for a size overview that does not matter.
     Returns None if the file does not look as expected (dbstat is used then).
     """
     trees = _btrees(con)
     by_table: dict[str, int] = {}
     try:
-        with open(db_path, "rb") as f:
+        with open(db_path, "rb") as f, contextlib.ExitStack() as stack:
+            w = stack.enter_context(open(db_path + "-wal", "rb")) if os.path.exists(db_path + "-wal") else None
             header = f.read(100)
             if header[:16] != b"SQLite format 3\x00":
                 return None
             page_size = int.from_bytes(header[16:18], "big")
             page_size = 65536 if page_size == 1 else page_size
             file_pages = os.fstat(f.fileno()).st_size // page_size
+            wal, wal_db_pages = _wal_pages(db_path + "-wal", page_size)
+            db_pages = wal_db_pages or file_pages
 
             def page(number: int) -> tuple[bytes, int]:
-                if not 1 <= number <= file_pages:
+                start = 100 if number == 1 else 0
+                if number in wal:
+                    w.seek(wal[number])
+                    return w.read(page_size), start
+                if not 1 <= number <= min(file_pages, db_pages):
                     raise ValueError(f"page {number} outside the file")
                 f.seek((number - 1) * page_size)
-                return f.read(page_size), (100 if number == 1 else 0)
+                return f.read(page_size), start
 
             def children(data: bytes, start: int) -> list[int]:
                 cells = int.from_bytes(data[start + 3 : start + 5], "big")
@@ -208,7 +261,7 @@ def _sizes_from_btree_pages(db_path: str, con: sqlite3.Connection, progress: _Pr
                 while level:
                     pages += len(level)
                     counted += len(level)
-                    if counted > file_pages:
+                    if counted > max(file_pages, db_pages):
                         raise ValueError("more pages than the file has")
                     below: list[int] = []
                     for number in level:
