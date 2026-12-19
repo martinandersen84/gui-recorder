@@ -79,7 +79,8 @@ def test_analyze(tmp_path):
 def test_estimated_sizes_without_dbstat(tmp_path, monkeypatch):
     db = tmp_path / "home-assistant_v2.db"
     _make_db(db)
-    monkeypatch.setattr(analysis, "_sizes_from_dbstat", lambda con, owner: None)
+    monkeypatch.setattr(analysis, "_sizes_from_btree_pages", lambda path, con, progress: None)
+    monkeypatch.setattr(analysis, "_sizes_from_dbstat", lambda con, pages, progress: None)
     result = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 10.0, now=NOW)
     assert result["sizes_exact"] is False
     assert result["raw_bytes"] > 0
@@ -93,3 +94,175 @@ def test_never_writes(tmp_path):
     time.sleep(0.01)
     analysis.analyze(str(db), db.stat().st_size, set(), 90.0, now=NOW)
     assert db.stat().st_mtime_ns == before
+
+
+def test_progress_steps(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    seen = []
+    analysis.analyze(str(db), db.stat().st_size, set(), 90.0, now=NOW, progress=lambda s, f: seen.append((s, f)))
+    steps = []
+    for step, _ in seen:
+        if not steps or steps[-1] != step:
+            steps.append(step)
+    assert tuple(steps) == analysis.STEPS
+    fractions = [f for _, f in seen]
+    assert fractions == sorted(fractions)  # never goes backwards
+    assert fractions[-1] == 1.0
+
+
+def test_forecast_without_auto_purge(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    on = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 10.0, now=NOW)
+    off = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 10.0, now=NOW, auto_purge=False)
+    assert off["forecast"]["in_one_year_bytes"] > on["forecast"]["in_one_year_bytes"]
+    assert off["forecast"]["per_month_bytes"] > 0
+
+
+def test_per_entity_entries(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    result = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 90.0, now=NOW)
+    assert result["entities"] == {"sensor.cpu": [3000, 0], "sensor.outdoor": [500, 1440]}
+    assert result["possible"]["long_term_days"] == 3 * 365
+
+
+def test_page_count_matches_dbstat(tmp_path):
+    """Counting b-tree pages gives the same sizes as dbstat, also for deep trees."""
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE state_attributes (attributes_id INTEGER PRIMARY KEY, shared_attrs TEXT)")
+    con.executemany(
+        "INSERT INTO states (metadata_id, state, last_updated_ts) VALUES (?, ?, ?)",
+        [(1, "x" * 20, NOW - i) for i in range(150_000)],
+    )
+    con.executemany("INSERT INTO state_attributes (shared_attrs) VALUES (?)", [("{}" * 50,) for _ in range(20_000)])
+    con.commit()
+    con.close()
+
+    ro = analysis._open_read_only(str(db))
+    try:
+        prog = analysis._Progress(None)
+        counted = analysis._sizes_from_btree_pages(str(db), ro, prog)
+        measured = analysis._sizes_from_dbstat(ro, 0, prog)
+    finally:
+        ro.close()
+    if measured is None:  # SQLite without dbstat
+        return
+    assert counted == measured
+    assert counted["states"] > 1_000_000  # several levels deep
+
+    fast = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu"}, 90.0, now=NOW)
+    exact = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu"}, 90.0, now=NOW, exact=True)
+    assert fast["sizes_method"] == "pages" and exact["sizes_method"] == "dbstat"
+    assert fast["raw_bytes"] == exact["raw_bytes"]
+
+
+def test_page_count_rejects_other_files(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    ro = analysis._open_read_only(str(db))
+    try:
+        broken = tmp_path / "broken.db"
+        broken.write_bytes(b"not a database" * 100)
+        assert analysis._sizes_from_btree_pages(str(broken), ro, analysis._Progress(None)) is None
+    finally:
+        ro.close()
+
+
+def test_unused_last_seen(tmp_path):
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    result = analysis.analyze(str(db), db.stat().st_size, {"sensor.cpu", "sensor.outdoor"}, 90.0, now=NOW)
+    (deleted,) = result["unused"]
+    # Raw values are newer (15 days) than the long-term values (100 days).
+    assert deleted["last_seen"] == NOW - 15 * DAY
+    assert result["format"] == analysis.FORMAT_VERSION
+
+
+def test_page_count_reads_wal(tmp_path):
+    """Changes that are still only in the -wal file are counted too."""
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    writer = sqlite3.connect(db)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("PRAGMA wal_autocheckpoint=0")
+    writer.executemany(
+        "INSERT INTO states (metadata_id, state, last_updated_ts) VALUES (?, ?, ?)",
+        [(2, "y" * 30, NOW - i) for i in range(120_000)],
+    )
+    writer.commit()
+    try:
+        assert (tmp_path / "home-assistant_v2.db-wal").stat().st_size > 1_000_000
+        ro = analysis._open_read_only(str(db))
+        try:
+            prog = analysis._Progress(None)
+            counted = analysis._sizes_from_btree_pages(str(db), ro, prog)
+            measured = analysis._sizes_from_dbstat(ro, 0, prog)
+        finally:
+            ro.close()
+        assert counted is not None
+        if measured is not None:
+            assert counted == measured
+    finally:
+        writer.close()
+
+
+def test_page_count_while_home_assistant_writes(tmp_path, monkeypatch):
+    """Home Assistant writes and checkpoints during the scan: counting pages must still work."""
+    import threading
+
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    setup = sqlite3.connect(db)
+    setup.execute("PRAGMA journal_mode=WAL")
+    setup.executemany(
+        "INSERT INTO states (metadata_id, state, last_updated_ts) VALUES (?, ?, ?)",
+        [(2, "y" * 30, NOW - i) for i in range(60_000)],
+    )
+    setup.commit()
+    setup.close()
+
+    stop = threading.Event()
+
+    def write() -> None:
+        con = sqlite3.connect(db, timeout=0.2)
+        con.execute("PRAGMA wal_autocheckpoint=20")  # checkpoints (and -wal restarts) all the time
+        i = 0
+        while not stop.is_set():
+            i += 1
+            try:
+                con.executemany(
+                    "INSERT INTO states (metadata_id, state, last_updated_ts) VALUES (?, ?, ?)",
+                    [(3, "z" * 40, NOW + i) for _ in range(300)],
+                )
+                con.execute("DELETE FROM states WHERE metadata_id = 3 AND last_updated_ts < ?", (NOW + i - 3,))
+                con.commit()
+            except sqlite3.OperationalError:
+                con.rollback()
+        con.close()
+
+    # Slow the scan down between locating the -wal frames and reading them.
+    real_wal_pages = analysis._wal_pages
+
+    def slow_wal_pages(*args):
+        result = real_wal_pages(*args)
+        stop.wait(0.05)
+        return result
+
+    monkeypatch.setattr(analysis, "_wal_pages", slow_wal_pages)
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        time.sleep(0.3)
+        ro = analysis._open_read_only(str(db))
+        try:
+            for _ in range(15):
+                assert analysis._sizes_from_btree_pages_safely(str(db), ro, analysis._Progress(None)) is not None
+        finally:
+            ro.close()
+    finally:
+        stop.set()
+        writer.join()

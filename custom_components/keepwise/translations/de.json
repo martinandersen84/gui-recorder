@@ -3,11 +3,21 @@
     "step": {
       "user": {
         "title": "Keepwise",
-        "description": "Fügt Keepwise zur Seitenleiste hinzu. Es zeigt, wie viel Platz dein Verlauf belegt und was du sparen kannst. Diese Version liest die Datenbank nur und löscht nichts."
+        "description": "Fügt Keepwise der Seitenleiste hinzu. Es zeigt, wie viel Platz der Verlauf belegt, und hält ihn auf der eingestellten Dauer."
       }
     },
     "abort": {
       "single_instance_allowed": "Keepwise ist bereits eingerichtet."
+    }
+  },
+  "issues": {
+    "restart_required": {
+      "title": "Neustart, damit die neue Aufbewahrungsdauer gilt",
+      "description": "Keepwise hat purge_keep_days in keepwise_recorder.yaml auf {days} Tage gesetzt. Bis zum Neustart von Home Assistant gelten noch {current} Tage."
+    },
+    "keep_days_manual": {
+      "title": "purge_keep_days auf {days} Tage setzen",
+      "description": "Keepwise konnte die Recorder-Einstellungen nicht selbst ändern. Trage purge_keep_days: {days} im recorder-Abschnitt der configuration.yaml ein (jetzt {current}) und starte Home Assistant neu."
     }
   }
 }

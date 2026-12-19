@@ -1,0 +1,11 @@
+name: Suggest an idea
+description: Something Keepwise could do better or in addition.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like Keepwise to do, and why?
+    validations:
+      required: true
