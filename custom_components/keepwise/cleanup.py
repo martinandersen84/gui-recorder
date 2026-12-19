@@ -7,8 +7,8 @@ shorter, entity by entity, with the recorder's purge.
 Long-term values: Home Assistant keeps them forever and has no setting for it.
 Keepwise deletes those older than the duration that applies, inside the recorder.
 
-The file itself shrinks when Home Assistant repacks it (once a month); after a big
-cleanup Keepwise asks for a repack right away if there is enough free space.
+The file itself shrinks when it is repacked: by Home Assistant once a month, or by
+Keepwise after a cleanup when "Shrink file" is on and there is enough free space.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from .settings import effective
 
 _LOGGER = logging.getLogger(__name__)
 DAY = 86400
-# Repack right away when a cleanup frees at least this much (bytes, share of the file).
+# At night, shrink the file only when a cleanup freed at least this much (bytes, share of the file).
 REPACK_MIN_BYTES = 1_000_000_000
 REPACK_MIN_SHARE = 0.2
 
@@ -123,12 +123,7 @@ async def async_cleanup(
         "long_term_entities": sum(len(ids) for ids in lt_plan.values()),
         "long_term_rows": long_term_rows,
         "freed_bytes": freed,
-        "repack": False,
     }
-    used = (analysis or {}).get("used_bytes", 0)
-    if freed >= REPACK_MIN_BYTES or (used and freed >= REPACK_MIN_SHARE * used):
-        summary["repack"] = await async_repack(hass, max(0, used - freed))
-    _LOGGER.info("Keepwise cleanup: %s", summary)
     return summary
 
 

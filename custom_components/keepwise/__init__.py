@@ -32,7 +32,7 @@ from homeassistant.loader import async_get_integration
 
 from . import recorder_access, recorder_config
 from .analysis import FORMAT_VERSION, STEPS, Analysis, analyze, count_states
-from .cleanup import async_cleanup, async_repack
+from .cleanup import REPACK_MIN_BYTES, REPACK_MIN_SHARE, async_cleanup, async_repack
 from .const import (
     ANALYSIS_MAX_AGE,
     DELETE_TIMEOUT,
@@ -219,104 +219,143 @@ async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData, exact: bo
         for item in result["unused"]:
             item["energy"] = item["entity_id"] in energy
             item["dashboard"] = item["entity_id"] in on_dashboards
+        first = data.analysis is None
         data.analysis = result
         await data.store.async_save(result)
+        if first:
+            persistent_notification.async_create(
+                hass,
+                "Keepwise has read your database. Open Keepwise to see where the space goes.",
+                title="Keepwise: scan complete",
+                notification_id="keepwise_scan",
+            )
     except Exception as err:  # noqa: BLE001 - shown in the panel
         _LOGGER.exception("Keepwise analysis failed")
         data.error = str(err)
 
 
-# ----- Deleting unused data -----
+# ----- Saving and cleaning up -----
 
 
-async def _async_delete_unused(
-    hass: HomeAssistant, data: KeepwiseData, entity_ids: list[str], backup: bool, then_cleanup: bool = False
-) -> None:
-    """Optionally back up, delete all history of entities that no longer exist, calculate again.
+async def _async_delete_entities(hass: HomeAssistant, data: KeepwiseData, entity_ids: list[str]) -> int:
+    """Delete all history of entities that no longer exist. Returns raw rows left over.
 
-    Uses Home Assistant's own tools: backup.create_automatic, recorder.purge_entities
-    for raw values and the recorder's clear_statistics for long-term values.
+    Uses Home Assistant's own tools: recorder.purge_entities for raw values and the
+    recorder's clear_statistics for long-term values.
     """
-    data.steps = (["backup"] if backup else []) + ["delete", *STEPS]
-    try:
-        if backup:
-            data.step = "backup"
-            # Waits until the backup is finished; raises if it fails.
-            await hass.services.async_call("backup", "create_automatic", blocking=True)
-        data.step = "delete"
-        data.fraction = 0.0
-        db_path = recorder_access.sqlite_path(hass)
-        if db_path is None:
-            raise RuntimeError("not_sqlite")
-        instance = recorder_access.recorder(hass)
-        total = await hass.async_add_executor_job(count_states, db_path, entity_ids)
-        _LOGGER.info("Keepwise deletes unused data of %d entities: %s", len(entity_ids), ", ".join(entity_ids))
-        await hass.services.async_call(
-            "recorder", "purge_entities", {"entity_id": entity_ids, "keep_days": 0}, blocking=True
-        )
-        # The recorder deletes in batches and queues itself again until done.
-        deadline = time.monotonic() + DELETE_TIMEOUT
-        left = total
-        while True:
-            await instance.async_block_till_done()
-            left = await hass.async_add_executor_job(count_states, db_path, entity_ids)
-            data.fraction = 0.9 * (1 - left / total) if total else 0.9
-            if left == 0 or time.monotonic() > deadline:
-                break
-            await asyncio.sleep(2)
-        instance.async_clear_statistics(entity_ids)
+    db_path = recorder_access.sqlite_path(hass)
+    if db_path is None:
+        raise RuntimeError("not_sqlite")
+    instance = recorder_access.recorder(hass)
+    total = await hass.async_add_executor_job(count_states, db_path, entity_ids)
+    _LOGGER.info("Keepwise deletes leftover data of %d entities: %s", len(entity_ids), ", ".join(entity_ids))
+    await hass.services.async_call(
+        "recorder", "purge_entities", {"entity_id": entity_ids, "keep_days": 0}, blocking=True
+    )
+    # The recorder deletes in batches and queues itself again until done.
+    deadline = time.monotonic() + DELETE_TIMEOUT
+    left = total
+    while True:
         await instance.async_block_till_done()
-        data.fraction = 1.0
-    except Exception as err:  # noqa: BLE001 - shown in the panel
-        _LOGGER.exception("Keepwise could not delete unused data")
-        data.error = str(err)
-        return
-
+        left = await hass.async_add_executor_job(count_states, db_path, entity_ids)
+        data.fraction = 0.9 * (1 - left / total) if total else 0.9
+        if left == 0 or time.monotonic() > deadline:
+            break
+        await asyncio.sleep(2)
+    instance.async_clear_statistics(entity_ids)
+    await instance.async_block_till_done()
+    data.fraction = 1.0
     persistent_notification.async_create(
         hass,
         f"Keepwise deleted the history of {len(entity_ids)} entities that no longer exist:\n\n"
         + "\n".join(f"- {entity_id}" for entity_id in entity_ids),
-        title="Keepwise: unused data deleted",
+        title="Keepwise: leftover data deleted",
         notification_id="keepwise_deleted",
     )
-    if then_cleanup:
-        # Apply the new durations right after; it calculates again at the end.
-        await _async_cleanup_job(hass, data)
-    else:
-        await _async_run_analysis(hass, data)
-    if left:
-        _LOGGER.warning("Keepwise: %d raw entries were not deleted within the time limit", left)
-        data.error = f"delete_incomplete:{left}"
+    return left
 
 
-# ----- Applying durations -----
+def _is_custom(settings: dict) -> bool:
+    """Anything different from Home Assistant's defaults needs Keepwise's nightly cleanup."""
+    return settings["raw_days"] != 10 or settings["long_term_days"] != 0 or bool(settings.get("exceptions"))
 
 
-async def _async_cleanup_job(hass: HomeAssistant, data: KeepwiseData, backup: bool = False) -> None:
-    """Optionally back up, apply durations and exceptions, then calculate again."""
-    data.steps = (["backup"] if backup else []) + ["cleanup", *STEPS]
+async def _async_apply_job(
+    hass: HomeAssistant,
+    data: KeepwiseData,
+    *,
+    backup: bool = False,
+    leftover_ids: list[str] | None = None,
+    durations: bool = True,
+    shrink: bool | None = None,
+    nightly: bool = False,
+) -> None:
+    """Back up, delete leftover data, apply durations, shrink the file, calculate again.
+
+    shrink None means: only if the cleanup freed a lot (used at night).
+    If the backup fails, nothing is deleted.
+    """
+    leftover_ids = leftover_ids or []
+    data.steps = (
+        (["backup"] if backup else [])
+        + (["delete"] if leftover_ids else [])
+        + (["cleanup"] if durations else [])
+        + (["shrink"] if shrink is not False else [])
+        + list(STEPS)
+    )
+    analysis = data.analysis or {}
+    file_before = analysis.get("file_bytes", 0)
+    freed = 0
+    summary: dict[str, Any] = {"nightly": nightly}
     try:
         await _async_wait_for_recorder(hass)
         if backup:
             data.step = "backup"
-            await hass.services.async_call("backup", "create_automatic", blocking=True)
-        data.step = "cleanup"
-        data.fraction = 0.0
+            try:
+                await hass.services.async_call("backup", "create_automatic", blocking=True)
+            except Exception as err:
+                raise RuntimeError(f"backup_failed:{err}") from err
+        if leftover_ids:
+            data.step, data.fraction = "delete", 0.0
+            by_id = {u["entity_id"]: u for u in analysis.get("unused", [])}
+            left = await _async_delete_entities(hass, data, leftover_ids)
+            freed += sum(by_id.get(e, {}).get("bytes", 0) for e in leftover_ids)
+            summary["leftover_entities"] = len(leftover_ids)
+            if left:
+                _LOGGER.warning("Keepwise: %d raw entries were not deleted within the time limit", left)
+        if durations:
+            data.step, data.fraction = "cleanup", 0.0
 
-        def _progress(fraction: float) -> None:
-            data.fraction = fraction
+            def _progress(fraction: float) -> None:
+                data.fraction = fraction
 
-        summary = await async_cleanup(hass, data.settings, data.analysis, _progress)
+            result = await async_cleanup(hass, data.settings, data.analysis, _progress)
+            freed += result["freed_bytes"]
+            summary.update({k: v for k, v in result.items() if k != "freed_bytes"})
+        used = analysis.get("used_bytes", 0)
+        if shrink is None:
+            shrink = freed >= REPACK_MIN_BYTES or (used and freed >= REPACK_MIN_SHARE * used)
+        summary["shrunk"] = False
+        if shrink and (freed > 0 or analysis.get("free_in_file_bytes", 0) > 0):
+            data.step, data.fraction = "shrink", 0.0
+            expected = max(0, used - freed)
+            if await async_repack(hass, expected):
+                await recorder_access.recorder(hass).async_block_till_done()
+                summary["shrunk"] = True
     except Exception as err:  # noqa: BLE001 - shown in the panel
         _LOGGER.exception("Keepwise cleanup failed")
         data.error = str(err)
-        data.last_cleanup = {"finished_at": time.time(), "error": str(err)}
+        data.last_cleanup = {"finished_at": time.time(), "error": str(err), "nightly": nightly}
         await data.state_store.async_save({"last_cleanup": data.last_cleanup})
         return
-    data.last_cleanup = summary
-    await data.state_store.async_save({"last_cleanup": summary})
     data.started_at = time.time()
     await _async_run_analysis(hass, data)
+    if summary["shrunk"] and data.analysis:
+        freed = max(freed, file_before - data.analysis["file_bytes"])
+    summary.update({"finished_at": time.time(), "freed_bytes": int(freed)})
+    data.last_cleanup = summary
+    await data.state_store.async_save({"last_cleanup": summary})
+    _LOGGER.info("Keepwise cleanup: %s", summary)
 
 
 # ----- Websocket commands -----
@@ -354,6 +393,10 @@ async def ws_overview(hass: HomeAssistant, connection: websocket_api.ActiveConne
         connection.send_error(msg["id"], "not_loaded", "Keepwise is not loaded")
         return
     disk = await hass.async_add_executor_job(_disk, hass.config.config_dir)
+    recorder_settings = recorder_access.settings(hass)
+    db_path = recorder_settings["db_path"]
+    # Size of the file right now, also before the first analysis (shown while scanning).
+    db_file = await hass.async_add_executor_job(recorder_access.file_bytes, db_path) if db_path else None
     connection.send_result(
         msg["id"],
         {
@@ -363,7 +406,8 @@ async def ws_overview(hass: HomeAssistant, connection: websocket_api.ActiveConne
             "disk": disk,
             "settings": _current_settings(hass, data),
             "settings_saved": data.settings_saved,
-            "recorder": recorder_access.settings(hass),
+            "recorder": recorder_settings,
+            "db_file_bytes": db_file,
             "config": {"state": data.config_state, "reason": data.config_reason, "file": recorder_config.MANAGED_FILE},
             "required_keep_days": data.required_keep_days,
             "restart_needed": _restart_needed(hass, data),
@@ -401,66 +445,17 @@ def ws_analyze(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "keepwise/unused/delete",
-        vol.Required("entity_ids"): [str],
-        vol.Optional("include_energy", default=False): bool,
-        vol.Optional("backup", default=False): bool,
-        vol.Optional("then_cleanup", default=False): bool,
-    }
-)
-@websocket_api.require_admin
-@websocket_api.async_response
-async def ws_delete_unused(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Delete the history of selected unused entities, after several safety checks."""
-    if (data := _data(hass)) is None:
-        connection.send_error(msg["id"], "not_loaded", "Keepwise is not loaded")
-        return
-    if data.running:
-        connection.send_error(msg["id"], "busy", "A calculation or deletion is already running")
-        return
-    if hass.state is not CoreState.running or recorder_access.migration_in_progress(hass):
-        connection.send_error(msg["id"], "not_started", "Home Assistant has not finished starting")
-        return
-    if failing := failing_integrations(hass):
-        # Their entities may be missing right now and look unused.
-        connection.send_error(msg["id"], "integrations_failing", ", ".join(failing))
-        return
-    if data.analysis is None or time.time() - data.analysis["generated_at"] > ANALYSIS_MAX_AGE:
-        connection.send_error(msg["id"], "analysis_old", "The calculation is older than 24 hours")
-        return
-    if msg["backup"] and "backup" not in hass.config.components:
-        connection.send_error(msg["id"], "no_backup", "The backup integration is not loaded")
-        return
-
-    existing = existing_entity_ids(hass)
-    known_unused = {item["entity_id"] for item in data.analysis["unused"]}
-    energy = set() if msg["include_energy"] else await energy_statistic_ids(hass)
-    entity_ids = sorted(
-        {e for e in msg["entity_ids"] if e in known_unused and e not in existing and e not in energy}
-    )
-    if not entity_ids:
-        connection.send_error(msg["id"], "nothing_to_delete", "None of these entities can be deleted")
-        return
-    data.start(hass, _async_delete_unused(hass, data, entity_ids, msg["backup"], msg["then_cleanup"]), "keepwise_delete_unused")
-    connection.send_result(msg["id"], {"entity_ids": entity_ids})
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "keepwise/settings/save",
+        vol.Required("type"): "keepwise/save",
         vol.Required("settings"): dict,
-        vol.Optional("apply", default=False): bool,
+        vol.Optional("clean_up", default=False): bool,
         vol.Optional("backup", default=False): bool,
+        vol.Optional("leftover_ids", default=list): [str],
     }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_save_settings(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Save durations and exceptions; with apply, clean up right away (else at night)."""
+async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Save everything; with clean_up, apply it right away (backup, leftover data, durations, shrink)."""
     if (data := _data(hass)) is None:
         connection.send_error(msg["id"], "not_loaded", "Keepwise is not loaded")
         return
@@ -469,43 +464,54 @@ async def ws_save_settings(
     except vol.Invalid as err:
         connection.send_error(msg["id"], "invalid_settings", str(err))
         return
-    if msg["apply"] and data.running:
-        connection.send_error(msg["id"], "busy", "Keepwise is already working")
-        return
-    if msg["backup"] and "backup" not in hass.config.components:
-        connection.send_error(msg["id"], "no_backup", "The backup integration is not loaded")
-        return
+    if _is_custom(settings):
+        settings["nightly"] = True  # required, see _is_custom
+    leftover_ids: list[str] = []
+    if msg["clean_up"]:
+        if data.running:
+            connection.send_error(msg["id"], "busy", "Keepwise is already working")
+            return
+        if hass.state is not CoreState.running or recorder_access.migration_in_progress(hass):
+            connection.send_error(msg["id"], "not_started", "Home Assistant has not finished starting")
+            return
+        if msg["backup"] and "backup" not in hass.config.components:
+            connection.send_error(msg["id"], "no_backup", "The backup integration is not loaded")
+            return
+    if msg["leftover_ids"]:
+        if failing := failing_integrations(hass):
+            # Their entities may be missing right now and look unused.
+            connection.send_error(msg["id"], "integrations_failing", ", ".join(failing))
+            return
+        if data.analysis is None or time.time() - data.analysis["generated_at"] > ANALYSIS_MAX_AGE:
+            connection.send_error(msg["id"], "analysis_old", "The calculation is older than 24 hours")
+            return
+        existing = existing_entity_ids(hass)
+        known = {item["entity_id"] for item in data.analysis["unused"]}
+        energy = await energy_statistic_ids(hass)  # the energy dashboard's data is always kept
+        leftover_ids = sorted(
+            {e for e in msg["leftover_ids"] if e in known and e not in existing and e not in energy}
+        )
     data.settings = settings
     data.settings_saved = True
     await data.settings_store.async_save(settings)
     await _async_sync_keep_days(hass, data)
-    if msg["apply"]:
-        data.start(hass, _async_cleanup_job(hass, data, msg.get("backup", False)), "keepwise_cleanup")
+    if msg["clean_up"]:
+        data.start(
+            hass,
+            _async_apply_job(
+                hass, data, backup=msg["backup"], leftover_ids=leftover_ids, shrink=settings["shrink"]
+            ),
+            "keepwise_cleanup",
+        )
     connection.send_result(
         msg["id"],
         {
             "settings": settings,
+            "leftover_ids": leftover_ids,
             "restart_needed": _restart_needed(hass, data),
             "required_keep_days": data.required_keep_days,
-            "applying": msg["apply"],
         },
     )
-
-
-@websocket_api.websocket_command({vol.Required("type"): "keepwise/repack"})
-@websocket_api.require_admin
-@websocket_api.async_response
-async def ws_repack(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Shrink the database file now (if there is room for the rewritten copy)."""
-    if (data := _data(hass)) is None:
-        connection.send_error(msg["id"], "not_loaded", "Keepwise is not loaded")
-        return
-    analysis = data.analysis or {}
-    expected = max(0, analysis.get("used_bytes", 0) - analysis.get("free_in_file_bytes", 0))
-    if not await async_repack(hass, expected):
-        connection.send_error(msg["id"], "no_space", "Not enough free space to shrink the file")
-        return
-    connection.send_result(msg["id"], {"started": True})
 
 
 # ----- Setup -----
@@ -513,7 +519,7 @@ async def ws_repack(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register what lives as long as Home Assistant runs: commands and files."""
-    for command in (ws_overview, ws_progress, ws_analyze, ws_save_settings, ws_delete_unused, ws_repack):
+    for command in (ws_overview, ws_progress, ws_analyze, ws_save):
         websocket_api.async_register_command(hass, command)
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False)]
@@ -565,7 +571,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KeepwiseConfigEntry) -> 
     @callback
     def _nightly(_now: Any) -> None:
         if data.settings_saved and data.settings.get("nightly") and not data.running:
-            data.start(hass, _async_cleanup_job(hass, data), "keepwise_cleanup")
+            shrink = None if data.settings.get("shrink", True) else False
+            data.start(hass, _async_apply_job(hass, data, shrink=shrink, nightly=True), "keepwise_cleanup")
 
     entry.async_on_unload(
         async_track_time_change(hass, _nightly, hour=NIGHTLY_HOUR, minute=NIGHTLY_MINUTE, second=0)

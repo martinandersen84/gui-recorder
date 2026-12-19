@@ -30,6 +30,15 @@ _SETTINGS = vol.Schema(
         vol.Required("raw_days"): _RAW_DAYS,
         vol.Required("long_term_days"): _DAYS,
         vol.Optional("nightly", default=True): bool,
+        vol.Optional("shrink", default=True): bool,
+        vol.Optional("leftover", default=dict): vol.Schema(
+            {
+                vol.Optional("keep_recent", default=True): bool,
+                vol.Optional("keep_dashboard", default=False): bool,
+                # Leftover entities someone chose to keep: not picked again next time.
+                vol.Optional("kept", default=list): vol.All([str], vol.Length(max=20000)),
+            }
+        ),
         vol.Optional("exceptions", default=list): vol.All(
             [_EXCEPTION], vol.Length(max=5000)
         ),
@@ -39,7 +48,7 @@ _SETTINGS = vol.Schema(
 
 def default_settings() -> dict:
     """Home Assistant's defaults: 10 days of raw values, long-term values forever."""
-    return {"raw_days": 10.0, "long_term_days": 0.0, "nightly": True, "exceptions": []}
+    return validate_settings({"raw_days": 10.0, "long_term_days": 0.0})
 
 
 def validate_settings(value: dict) -> dict:

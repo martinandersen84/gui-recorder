@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0
+
+- New panel: one page with three history bars (drag or tap the handle), a live ring, exceptions, leftover data, nightly cleanup and shrink switches and one save button. Light and dark theme, phone layout, bundled Figtree font.
+- One save command: "Save" or "Save and clean up…" with a short list of the changes, the age of the last backup and "Back up, then clean up". A failed backup deletes nothing.
+- Leftover data: "Keep if newer than 30 days / on a dashboard" rules, a list to pick single entities, deliberately kept entities are remembered. Energy dashboard data is never offered.
+- Exceptions for entities and devices (older area and label exceptions keep working).
+- Nightly cleanup is required as soon as the settings differ from Home Assistant's defaults.
+- First scan: much faster again. The fast size count failed while Home Assistant was writing (the -wal file was reset under it) and fell back to reading the whole file; it now reads from a fixed snapshot and retries. If it still falls back, the reason is logged and the progress is weighted for the slow method, page by page.
+- Progress with two decimals; the remaining time only shows once it can be estimated.
+- Notification when the first scan is done.
+
 ## 0.5.0
 
 - Durations are applied now:

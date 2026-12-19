@@ -5,20 +5,22 @@
 Keepwise is a Home Assistant integration that shows how long Home Assistant keeps history and statistics, how much space that takes, and how small your database could be.
 
 > [!NOTE]
-> **Early version.** You can set global durations and exceptions for entities, devices, areas and labels, and Keepwise saves them. You can delete unused data (history of entities that no longer exist) after a confirmation. Durations are not applied yet: the nightly cleanup comes in the next version.
+> **Early version.** Everything below works, but test it on a copy or with a fresh backup first.
 
 ## What it does
 
-- **Possible size:** how small the database could be with 30 days of raw values, 3 years of long-term values and unused data removed. One click fills in these durations.
-- **Durations:** set how long raw values and long-term values are kept, globally and as exceptions for entities, devices, areas or labels. The save bar shows the expected savings. **Save only** applies them in the nightly cleanup; **Apply and clean up** applies them right away and first asks whether all exceptions are in place.
-- **Space used:** raw values, long-term values and unused data, plus the free space on the Home Assistant disk.
-- **Unused data:** history of entities that no longer exist in Home Assistant, with the date of their last data. Data the energy dashboard uses or that is named on a dashboard is marked and left out of "Select all". Deleting asks for confirmation and offers to create a Home Assistant backup first.
-- **Database details:** entries, entities with history, empty space in the file, largest entities.
-- **Nightly cleanup** (around 4:30): deletes raw and long-term values older than their duration. The panel shows the last cleanup and how much it freed.
-- **Shrink file now:** after a big cleanup the file keeps empty space until Home Assistant repacks it (monthly). Keepwise repacks right away after a big cleanup if there is enough free disk space, and offers a button in the details.
-- Warnings if Home Assistant's automatic cleanup (`auto_purge`) or repack (`auto_repack`) is switched off, or if the nightly cleanup is off.
+Keepwise is one page with one save button.
 
-The panel is in English. A German version can be switched on with the language button in the header; the choice is remembered in the browser.
+- **Keep history for:** three bars, one each for full detail (every single change), long-term statistics (one value per hour) and leftover data (history of entities that no longer exist). Drag a handle to change how long data is kept, or tap it to type a value. The ring and the sizes next to the bars show right away what the database will be.
+- **Exceptions:** keep single entities or devices longer or shorter than the bars.
+- **Leftover data:** switch on "Clean up" to delete it with the next save. By default it keeps entities that still had data in the last 30 days; "View all" lets you pick single ones. Data used by the Energy dashboard is never offered. Entities you deliberately keep are remembered.
+- **Clean up every night** (04:30): applies your settings. As soon as anything differs from Home Assistant's defaults (10 days of full detail, long-term forever, no exceptions), it is required and stays on.
+- **Shrink file:** after a cleanup, gives the freed space back to the disk (needs free space for a temporary copy).
+- **Save and clean up…** appears when something gets shorter or leftover data is included. It lists what changes, shows the age of the last backup and can create one first. If the backup fails, nothing is deleted.
+- **First scan:** the page shows the progress and some cards about where the data comes from; Home Assistant sends a notification when it is done. The ⋯ menu has the database details, "Scan again", the documentation and the version.
+- Follows Home Assistant's light and dark theme and works on phones.
+
+The panel is in English. A German version follows.
 
 ## Privacy
 
@@ -49,7 +51,7 @@ Keepwise opens the database file read-only.
 
 - **Sizes per table** are counted from the file structure: SQLite stores each table as a tree, and only the tree's inner pages (under 1 % of the file) are read. Very large single rows and changes not yet written from the `-wal` file are left out, which hardly matters. "Measure exactly" in the details uses SQLite's `dbstat`, which reads the whole file. If neither works, sizes are estimated from row counts.
 - **Sizes per entity** are estimated from the number of entries.
-- **Forecast and suggestion:** raw values stay at their current duration; long-term values grow as in the last 30 days. If `auto_purge` is off, raw values keep growing too. The suggestion keeps long-term values for 3 years.
+- **Preview:** full detail of each entity is scaled from the days it covers today to the days you choose; long-term values are cut by the share older than the duration you choose.
 - **Settings** are stored in Home Assistant's `.storage/keepwise.settings`.
 
 ### Deleting unused data
@@ -60,7 +62,7 @@ Keepwise uses Home Assistant's own tools: `recorder.purge_entities` for raw valu
 - no integration failed to load (its entities could look unused for the moment),
 - the calculation is at most 24 hours old,
 - each entity still exists neither in the entity registry nor as a state,
-- energy dashboard statistics are only deleted when you select them yourself.
+- data used by the Energy dashboard is never deleted.
 
 What was deleted is listed in a notification and in the log. If backups are set up, Keepwise checks the age of the last backup that includes the database and can create one first (`backup.create_automatic`).
 

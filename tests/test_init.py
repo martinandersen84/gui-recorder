@@ -68,10 +68,10 @@ async def test_setup_and_overview(recorder_mock, hass: HomeAssistant, hass_ws_cl
 
     new = {"raw_days": 30, "long_term_days": 1095, "nightly": True,
            "exceptions": [{"kind": "entity", "id": "sensor.outdoor", "raw_days": 365}]}
-    await client.send_json({"id": 3, "type": "keepwise/settings/save", "settings": new})
+    await client.send_json({"id": 3, "type": "keepwise/save", "settings": new})
     msg = await client.receive_json()
     assert msg["success"], msg
-    await client.send_json({"id": 4, "type": "keepwise/settings/save", "settings": {"raw_days": 0}})
+    await client.send_json({"id": 4, "type": "keepwise/save", "settings": {"raw_days": 0}})
     msg = await client.receive_json()
     assert not msg["success"] and msg["error"]["code"] == "invalid_settings"
     await client.send_json({"id": 5, "type": "keepwise/overview"})
@@ -112,17 +112,16 @@ async def test_delete_unused(recorder_mock, hass: HomeAssistant, hass_ws_client)
     assert "sensor.gone" in [u["entity_id"] for u in data.analysis["unused"]]
 
     client = await hass_ws_client(hass)
+    keep = {"raw_days": 10, "long_term_days": 0}
     # Entities that still exist are never deleted.
-    await client.send_json({"id": 1, "type": "keepwise/unused/delete", "entity_ids": ["sensor.kept"]})
-    msg = await client.receive_json()
-    assert not msg["success"] and msg["error"]["code"] == "nothing_to_delete"
-
-    await client.send_json({"id": 2, "type": "keepwise/unused/delete", "entity_ids": ["sensor.gone", "sensor.kept"]})
+    await client.send_json({"id": 2, "type": "keepwise/save", "settings": keep, "clean_up": True,
+                            "leftover_ids": ["sensor.gone", "sensor.kept"]})
     msg = await client.receive_json()
     assert msg["success"], msg
-    assert msg["result"]["entity_ids"] == ["sensor.gone"]
+    assert msg["result"]["leftover_ids"] == ["sensor.gone"]
     await data.task
     assert data.error is None
+    assert data.last_cleanup["leftover_entities"] == 1
     assert "sensor.gone" not in [u["entity_id"] for u in data.analysis["unused"]]
     assert data.analysis["entities"].get("sensor.kept")
 
@@ -161,21 +160,22 @@ async def test_delete_safety_checks(recorder_mock, hass: HomeAssistant, hass_ws_
     # A failing integration may hide entities that still exist.
     broken = MockConfigEntry(domain="broken_integration", title="Broken", state=ConfigEntryState.SETUP_ERROR)
     broken.add_to_hass(hass)
-    await client.send_json({"id": 2, "type": "keepwise/unused/delete", "entity_ids": ["sensor.gone"]})
+    keep = {"raw_days": 10, "long_term_days": 0}
+    await client.send_json({"id": 2, "type": "keepwise/save", "settings": keep, "clean_up": True, "leftover_ids": ["sensor.gone"]})
     msg = await client.receive_json()
     assert not msg["success"] and msg["error"]["code"] == "integrations_failing"
     assert "Broken" in msg["error"]["message"]
     await hass.config_entries.async_remove(broken.entry_id)
 
-    # Energy dashboard statistics are kept unless asked for explicitly.
+    # Energy dashboard statistics are always kept.
     with patch("custom_components.keepwise.energy_statistic_ids", return_value={"sensor.old_meter"}):
-        await client.send_json({"id": 3, "type": "keepwise/unused/delete", "entity_ids": ["sensor.old_meter"]})
+        await client.send_json({"id": 3, "type": "keepwise/save", "settings": keep, "leftover_ids": ["sensor.old_meter"]})
         msg = await client.receive_json()
-    assert not msg["success"] and msg["error"]["code"] == "nothing_to_delete"
+    assert msg["success"] and msg["result"]["leftover_ids"] == []
 
     # An old calculation must be refreshed first.
     data.analysis["generated_at"] -= 2 * 86400
-    await client.send_json({"id": 4, "type": "keepwise/unused/delete", "entity_ids": ["sensor.gone"]})
+    await client.send_json({"id": 4, "type": "keepwise/save", "settings": keep, "clean_up": True, "leftover_ids": ["sensor.gone"]})
     msg = await client.receive_json()
     assert not msg["success"] and msg["error"]["code"] == "analysis_old"
 
@@ -195,7 +195,7 @@ async def test_diagnostics(recorder_mock, hass: HomeAssistant) -> None:
     from custom_components.keepwise.diagnostics import async_get_config_entry_diagnostics
 
     result = await async_get_config_entry_diagnostics(hass, entry)
-    assert result["version"] == "0.5.0"
+    assert result["version"] == "0.6.0"
     assert "entities" not in result["analysis"] and "unused" not in result["analysis"]
     assert "db_path" not in result["recorder"]
 
@@ -255,10 +255,11 @@ async def test_take_over_and_apply(recorder_mock, hass: HomeAssistant, hass_ws_c
     client = await hass_ws_client(hass)
     settings = {"raw_days": 10, "long_term_days": 30, "nightly": True,
                 "exceptions": [{"kind": "entity", "id": "sensor.outdoor", "raw_days": 30, "long_term_days": 0}]}
-    await client.send_json({"id": 1, "type": "keepwise/settings/save", "settings": settings, "apply": True})
+    await client.send_json({"id": 1, "type": "keepwise/save", "settings": settings, "clean_up": True})
     msg = await client.receive_json()
     assert msg["success"], msg
-    assert msg["result"]["restart_needed"] is True and msg["result"]["applying"] is True
+    assert msg["result"]["restart_needed"] is True
+    assert msg["result"]["settings"]["nightly"] is True and msg["result"]["settings"]["shrink"] is True
     assert "purge_keep_days: 30" in (config_dir / "keepwise_recorder.yaml").read_text()
     assert ir.async_get(hass).async_get_issue("keepwise", "restart_required")
     await data.task

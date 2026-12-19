@@ -208,3 +208,61 @@ def test_page_count_reads_wal(tmp_path):
             assert counted == measured
     finally:
         writer.close()
+
+
+def test_page_count_while_home_assistant_writes(tmp_path, monkeypatch):
+    """Home Assistant writes and checkpoints during the scan: counting pages must still work."""
+    import threading
+
+    db = tmp_path / "home-assistant_v2.db"
+    _make_db(db)
+    setup = sqlite3.connect(db)
+    setup.execute("PRAGMA journal_mode=WAL")
+    setup.executemany(
+        "INSERT INTO states (metadata_id, state, last_updated_ts) VALUES (?, ?, ?)",
+        [(2, "y" * 30, NOW - i) for i in range(60_000)],
+    )
+    setup.commit()
+    setup.close()
+
+    stop = threading.Event()
+
+    def write() -> None:
+        con = sqlite3.connect(db, timeout=0.2)
+        con.execute("PRAGMA wal_autocheckpoint=20")  # checkpoints (and -wal restarts) all the time
+        i = 0
+        while not stop.is_set():
+            i += 1
+            try:
+                con.executemany(
+                    "INSERT INTO states (metadata_id, state, last_updated_ts) VALUES (?, ?, ?)",
+                    [(3, "z" * 40, NOW + i) for _ in range(300)],
+                )
+                con.execute("DELETE FROM states WHERE metadata_id = 3 AND last_updated_ts < ?", (NOW + i - 3,))
+                con.commit()
+            except sqlite3.OperationalError:
+                con.rollback()
+        con.close()
+
+    # Slow the scan down between locating the -wal frames and reading them.
+    real_wal_pages = analysis._wal_pages
+
+    def slow_wal_pages(*args):
+        result = real_wal_pages(*args)
+        stop.wait(0.05)
+        return result
+
+    monkeypatch.setattr(analysis, "_wal_pages", slow_wal_pages)
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        time.sleep(0.3)
+        ro = analysis._open_read_only(str(db))
+        try:
+            for _ in range(15):
+                assert analysis._sizes_from_btree_pages_safely(str(db), ro, analysis._Progress(None)) is not None
+        finally:
+            ro.close()
+    finally:
+        stop.set()
+        writer.join()

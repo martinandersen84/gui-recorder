@@ -9,10 +9,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 import contextlib
 from dataclasses import dataclass
+import logging
 import os
 import sqlite3
 import time
 from typing import TypedDict
+
+_LOGGER = logging.getLogger(__name__)
 
 # Tables whose rows follow purge_keep_days ("raw values").
 RAW_TABLES = {
@@ -48,6 +51,8 @@ SUGGESTED_LONG_TERM_DAYS = 3 * 365
 STEPS = ("sizes", "entities", "statistics", "forecast")
 # Counting entries per entity reads the big states index, so it gets the biggest share.
 _STEP_SHARE = {"sizes": 0.05, "entities": 0.7, "statistics": 0.2, "forecast": 0.05}
+# When the sizes have to be measured by reading the whole file, that step takes most of the time.
+_STEP_SHARE_READ_ALL = {"sizes": 0.8, "entities": 0.14, "statistics": 0.04, "forecast": 0.02}
 
 ProgressCallback = Callable[[str, float], None]
 
@@ -125,6 +130,7 @@ class _Progress:
         self._callback = callback
         self._step = ""
         self._last = 0.0
+        self.shares = dict(_STEP_SHARE)
 
     def start(self, step: str) -> None:
         self._step = step
@@ -141,8 +147,8 @@ class _Progress:
         for name in STEPS:
             if name == self._step:
                 break
-            done += _STEP_SHARE[name]
-        overall = done + _STEP_SHARE[self._step] * max(0.0, min(1.0, fraction))
+            done += self.shares[name]
+        overall = done + self.shares[self._step] * max(0.0, min(1.0, fraction))
         self._callback(self._step, round(overall, 4))
 
 
@@ -283,9 +289,47 @@ def _sizes_from_btree_pages(db_path: str, con: sqlite3.Connection, progress: _Pr
                     level = below
                 by_table[table] = by_table.get(table, 0) + pages * page_size
                 progress.update(i / len(trees))
-    except (OSError, ValueError):
-        return None
+    except (OSError, ValueError) as err:
+        raise _NotAsExpected(str(err)) from err
     return by_table
+
+
+class _NotAsExpected(Exception):
+    """The file did not look as expected while counting pages."""
+
+
+def _sizes_from_btree_pages_safely(
+    db_path: str, con: sqlite3.Connection, progress: _Progress
+) -> dict[str, int] | None:
+    """Count pages while holding a read snapshot, so SQLite cannot rewrite the -wal file meanwhile.
+
+    Home Assistant keeps writing during the scan. Without a snapshot, a checkpoint can
+    restart the -wal file and overwrite frames this code has already located. With an
+    open read transaction the -wal file is only appended to, never restarted, and the
+    main file never gets pages newer than this snapshot. Tries three times.
+    """
+    reason = ""
+    for attempt in range(3):
+        try:
+            con.execute("BEGIN")
+            con.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()  # takes the snapshot
+            result = _sizes_from_btree_pages(db_path, con, progress)
+        except _NotAsExpected as err:
+            reason = str(err)
+            _LOGGER.debug("Counting pages failed (attempt %d): %s", attempt + 1, reason)
+            continue
+        except sqlite3.Error as err:
+            reason = str(err)
+            break
+        finally:
+            with contextlib.suppress(sqlite3.Error):
+                con.execute("COMMIT")
+        if result is not None:
+            return result
+        reason = "not an SQLite file"
+        break
+    _LOGGER.warning("Keepwise could not count the pages of the database (%s); reading the whole file instead", reason)
+    return None
 
 
 def _has_table(con: sqlite3.Connection, name: str) -> bool:
@@ -303,15 +347,7 @@ def _sizes_from_dbstat(con: sqlite3.Connection, used_pages: int, progress: _Prog
         return None
     trees = _btrees(con)
     by_table: dict[str, int] = {}
-    try:
-        # One row per b-tree (SQLite 3.31+).
-        for i, (name, table, _root) in enumerate(trees, 1):
-            size = _scalar(con, "SELECT pgsize FROM dbstat WHERE name = ? AND aggregate = 1", (name,))
-            by_table[table] = by_table.get(table, 0) + int(size or 0)
-            progress.update(i / len(trees))
-        return by_table
-    except sqlite3.Error:
-        by_table = {}
+    # Page by page (not aggregate = 1), so the progress moves steadily even for one huge table.
     pages_seen = 0
     for name, table, _root in trees:
         cursor = con.execute("SELECT pgsize FROM dbstat WHERE name = ?", (name,))
@@ -337,9 +373,11 @@ def _table_sizes(
     db_path: str, con: sqlite3.Connection, used_bytes: int, page_size: int, progress: _Progress, exact: bool
 ) -> _Sizes:
     if not exact:
-        counted = _sizes_from_btree_pages(db_path, con, progress)
+        counted = _sizes_from_btree_pages_safely(db_path, con, progress)
         if counted is not None:
             return _Sizes(counted, "pages")
+    progress.shares = dict(_STEP_SHARE_READ_ALL)
+    progress.update(0.0, force=True)
     measured = _sizes_from_dbstat(con, used_bytes // page_size if page_size else 0, progress)
     if measured is not None:
         return _Sizes(measured, "dbstat")

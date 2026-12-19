@@ -84,3 +84,42 @@ test("search finds entities, devices, areas and labels and sorts by size", () =>
   assert.deepEqual(search("cpu temp", reg, () => 0).items.map((i) => i.id), ["sensor.cpu"]);
   assert.equal(search("   ", reg, () => 0).total, 0);
 });
+
+test("raw values kept forever keep what they have and grow", async () => {
+  const { previewParts, RAW_FOREVER } = await import("../../custom_components/keepwise/frontend/model.js");
+  const analysis = {
+    entities: { "sensor.cpu": [9000, 0], "sensor.outdoor": [900, 700] },
+    bytes_per_state: 100, bytes_per_stat: 50, raw_days_covered: 90, keep_days: 90,
+    generated_at: 1000 * 86400, oldest_statistic_ts: 300 * 86400,
+  };
+  const p = previewParts(analysis, { raw_days: RAW_FOREVER, long_term_days: 0, exceptions: [] }, reg);
+  assert.equal(p.raw, 9900 * 100);
+  assert.equal(p.growthPerDay, (9900 * 100) / 90);
+  const one = previewParts(analysis, { raw_days: 30, long_term_days: 0, exceptions: [] }, reg, ["sensor.outdoor"]);
+  assert.equal(one.raw, 300 * 100);
+});
+
+test("leftover rules: recent, dashboard and kept entities stay", async () => {
+  const { leftoverPicked, leftoverItems } = await import("../../custom_components/keepwise/frontend/model.js");
+  const now = 100 * 86400;
+  const old = { entity_id: "sensor.old", last_seen: 10 * 86400 };
+  const recent = { entity_id: "sensor.new", last_seen: now - 86400 };
+  const dash = { entity_id: "sensor.dash", last_seen: 1, dashboard: true };
+  const rules = { keep_recent: true, keep_dashboard: false, kept: [] };
+  assert.equal(leftoverPicked(old, rules, now), true);
+  assert.equal(leftoverPicked(recent, rules, now), false);
+  assert.equal(leftoverPicked(dash, rules, now), true);
+  assert.equal(leftoverPicked(dash, { ...rules, keep_dashboard: true }, now), false);
+  assert.equal(leftoverPicked(old, { ...rules, kept: ["sensor.old"] }, now), false);
+  assert.deepEqual(leftoverItems({ unused: [old, { entity_id: "sensor.energy", energy: true }] }), [old]);
+});
+
+test("bar positions and stops", async () => {
+  const { posOf, nearestStop, stopsWith, FULL_STOPS } = await import("../../custom_components/keepwise/frontend/model.js");
+  assert.equal(posOf(Infinity), 1);
+  assert.equal(posOf(30), 0.404);
+  assert.ok(posOf(10) > posOf(7) && posOf(10) < posOf(30));
+  const stops = stopsWith(FULL_STOPS, 45);
+  assert.ok(stops.includes(45));
+  assert.equal(nearestStop(stops, posOf(90) + 0.001), 90);
+});
