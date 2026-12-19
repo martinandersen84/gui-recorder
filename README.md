@@ -26,6 +26,30 @@ Keepwise is one page with one save button.
 
 The panel is in English. A German version follows.
 
+## Common tasks
+
+### Keep detailed history for longer
+
+You open a history graph and it stops after 10 days, or it turns into a smoother hourly line. That is Home Assistant's default: full detail for 10 days, then only the hourly long-term statistics.
+
+- **Easiest:** drag the **Full detail statistics** handle further right, for example to 1 month or 1 year. Keep in mind that full detail is by far the biggest part of the database: the size next to the bar shows how much it adds.
+- **Smaller:** leave the global value as it is and add an **exception** (Add +) for the few entities or devices you really want in full detail, for example your outdoor temperature.
+
+### Free up space: where to start
+
+1. **Clean up removed entities first.** Most databases still hold the history of devices and sensors that no longer exist. Switch on **Clean up** on the third bar. We recommend keeping **Keep if on a dashboard** on, so nothing you still look at disappears.
+2. Data used by the **Energy dashboard** is never deleted, whatever you choose.
+3. Then shorten **Full detail statistics** if you like, and add exceptions for what you want to keep longer.
+4. Switch on **Shrink file** so the freed space goes back to the disk, and press **Save and clean up**.
+
+### Not enough disk space to shrink
+
+Shrinking writes a temporary copy of the cleaned-up database, so it needs about that much free space. If the disk is too full, the save bar says so under **Shrink file**. Then shrink in two rounds:
+
+1. Lower **Full detail statistics** for now, switch on **Clean up** for removed entities and add exceptions for the data you definitely want to keep. Data that gets deleted is gone, so set the exceptions first.
+2. Save and clean up with **Shrink file** on. The database is now small enough to shrink.
+3. Afterwards you can set **Full detail statistics** higher again. From then on the database grows back slowly to the new size, and the nightly cleanup keeps it there.
+
 ## Privacy
 
 Keepwise runs completely locally. It sends nothing anywhere: no telemetry, no error reports.
