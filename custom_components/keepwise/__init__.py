@@ -524,11 +524,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register what lives as long as Home Assistant runs: commands and files."""
     for command in (ws_overview, ws_progress, ws_analyze, ws_save):
         websocket_api.async_register_command(hass, command)
+    version = str((await async_get_integration(hass, DOMAIN)).version)
+    # The panel's files live under a path with the version in it, so that a browser
+    # never mixes files of an old and a new version (relative imports keep the path).
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False)]
+        [
+            StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False),
+            StaticPathConfig(f"{STATIC_URL}/v{version}", str(_FRONTEND_DIR), cache_headers=False),
+        ]
     )
     # The Keepwise logo as a sidebar icon ("keepwise:logo").
-    frontend.add_extra_js_url(hass, f"{STATIC_URL}/icons.js")
+    frontend.add_extra_js_url(hass, f"{STATIC_URL}/v{version}/icons.js")
     return True
 
 
@@ -554,7 +560,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KeepwiseConfigEntry) -> 
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=PANEL_ELEMENT,
-        module_url=f"{STATIC_URL}/keepwise-panel.js?v={version}",
+        module_url=f"{STATIC_URL}/v{version}/keepwise-panel.js",
         sidebar_title="Keepwise",
         sidebar_icon=PANEL_ICON,
         require_admin=True,

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+- Fixed: after an update the browser could keep old panel files (texts showed as keys like `ring.title`). The panel's files now live under a path with the version.
+- Fixed: the labels under the bars now line up with the handles.
+- Green "Save and clean up" button; switches no longer use the full detail blue.
+- Removed entities card stays small until "Clean up" is on; then it shows "All removed entities", the two keep rules and a total.
+- Save bar: new order, the disk bar shows what a shrink needs, its details open on hover, the bar no longer wraps.
+- Tooltips share one style; the bar tooltip has a coloured head for "Current value" and "Home Assistant default".
+- Long-term forever shows an estimate of the growth per year.
+- Hover highlights, handles glide into their stops, softer scan spinner, centred ⋯ button, external link icons, "Add +" for exceptions, a title for the story card.
+
 ## 0.7.0
 
 - Clearer texts: "How long your database keeps history", a title and help for the database ring, a one-line tagline, and "Removed entities" instead of "Leftover data".

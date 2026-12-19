@@ -149,6 +149,8 @@ const STORY_LINES = [
 const LOGO = `<svg class="logo" aria-hidden="true" width="40" height="40" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="#171C33"></rect><g stroke-width="6" stroke-linecap="round"><path d="M12 13.5h20" stroke="#6C97FF"></path><path d="M12 22h13" stroke="#EE7DB8"></path><path d="M12 30.5h6" stroke="#FFC061"></path></g></svg>`;
 const STORY_ICON = `<svg aria-hidden="true" width="30" height="30" viewBox="0 0 36 36"><circle cx="18" cy="18" r="18" fill="#2A3152"></circle><g fill="none" stroke-width="4.5" stroke-linecap="round"><path d="M18 8A10 10 0 1 1 10.3 24.4" stroke="#6C97FF"></path><path d="M8 18.5L8 18" stroke="#EE7DB8"></path><path d="M10.3 11.6A10 10 0 0 1 12 10" stroke="#FFC061"></path></g></svg>`;
 const LOCK = `<svg aria-hidden="true" width="12" height="13" viewBox="0 0 12 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5"></path><path d="M2 5.8h8v5.7H2z" fill="currentColor"></path></svg>`;
+const DOTS = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="4" cy="10" r="1.9"></circle><circle cx="10" cy="10" r="1.9"></circle><circle cx="16" cy="10" r="1.9"></circle></svg>`;
+const EXT = `<svg class="ext" aria-hidden="true" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h4v4M12 2L6.5 7.5M10.5 8.5V11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1h2.5"></path></svg>`;
 const MENU_ICON = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>`;
 
 // ----- Updating the page without replacing what did not change -----
@@ -216,16 +218,17 @@ function loadFonts() {
 const CSS = `
 :host{display:block;min-height:100vh}
 .root{--fd:#2F6BFF;--lt:#C93A86;--lo:#F0A22E;--ha:#18BCF2;--tx:#171C33;--tx2:#5A6179;--muted:#8E96B0;--page:#F3F5FA;--card:#FFFFFF;--hero:#FFFFFF;--dlg:#FFFFFF;--barE:#EDF0F7;
-  --swOn:#171C33;--knobOn:#FFFFFF;--knobOff:#FFFFFF;--swOff:#A9B0C6;--swDis:#DDE1EC;--knobDis:#FFFFFF;--spin:#2F6BFF;--barBg:#E8EDFB;--save:#2F6BFF;--saveTx:#FFFFFF;--r:var(--ha-card-border-radius,12px);--bd:#E9ECF4;--chip:#EDF0F7;--inp:#F1F3F9;--ringE:#D5DAE7;--cb:#8E96B0;
+  --swOn:#171C33;--knobOn:#FFFFFF;--knobOff:#FFFFFF;--swOff:#A9B0C6;--swDis:#DDE1EC;--knobDis:#FFFFFF;--spin:#2F6BFF;--barBg:#E8EDFB;--save:#16A34A;--saveTx:#FFFFFF;--saveSh:rgba(22,163,74,.38);--halo:rgba(23,28,51,.08);--pill:#DFE4F2;--pillTx:#171C33;--r:var(--ha-card-border-radius,12px);--bd:#E9ECF4;--chip:#EDF0F7;--inp:#F1F3F9;--ringE:#D5DAE7;--cb:#8E96B0;
   --fdBg:#E6EDFF;--fdCo:#1B4FD1;--ltBg:#FBE6F1;--ltCo:#A3246A;--warnBg:#FDF0DB;--warnCo:#7A4700;--pri:#171C33;--priTx:#FFFFFF;--tipBg:#171C33;--tipTx:#FFFFFF;
   --sh:0 14px 48px rgba(38,50,104,.07);--pop:0 16px 56px rgba(23,28,51,.20);--overlay:rgba(23,28,51,.42);--dark:#171C33;--darkTx:#FFFFFF;
   container:page/inline-size;min-height:100vh;background:var(--page);color:var(--tx);font:400 14px Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .root.dark{--fd:#5F8FFF;--lt:#E56BB0;--lo:#F6B450;--tx:#F3F5FF;--tx2:#AEB6D3;--muted:#7C86AC;--page:#0E1120;--card:linear-gradient(160deg,#242A45 0%,#1A1F35 70%);
   --hero:radial-gradient(70% 130% at 0% 0%,rgba(66,92,196,.62) 0%,rgba(66,92,196,0) 70%),radial-gradient(60% 130% at 100% 100%,rgba(150,62,130,.5) 0%,rgba(150,62,130,0) 70%),#1E2440;
-  --dlg:#2A3150;--barE:rgba(255,255,255,.10);--swOn:#5F8FFF;--knobOn:#FFFFFF;--knobOff:#7C86AC;--swOff:rgba(255,255,255,.12);--swDis:rgba(255,255,255,.06);--knobDis:#4A5276;--spin:#FFFFFF;--barBg:#2C3560;--save:#5F8FFF;--saveTx:#FFFFFF;--bd:#2F3654;--chip:#343C5E;--inp:#12162A;--ringE:#48517A;--cb:#7C86AC;
-  --fdBg:#2A3B74;--fdCo:#C3D4FF;--ltBg:#57294F;--ltCo:#FFC6E4;--warnBg:#453C3C;--warnCo:#FFD596;--pri:#F3F5FF;--priTx:#171C33;--tipBg:#F3F5FF;--tipTx:#171C33;
+  --dlg:#2A3150;--barE:rgba(255,255,255,.10);--swOn:#D4D9EC;--knobOn:#1E2440;--knobOff:#7C86AC;--swOff:rgba(255,255,255,.12);--swDis:rgba(255,255,255,.06);--knobDis:#4A5276;--spin:#FFFFFF;--barBg:#2C3560;--save:#2BC46A;--saveTx:#06210F;--saveSh:rgba(43,196,106,.30);--halo:rgba(255,255,255,.10);--pill:rgba(255,255,255,.14);--pillTx:#F3F5FF;--bd:#2F3654;--chip:#343C5E;--inp:#12162A;--ringE:#48517A;--cb:#7C86AC;
+  --fdBg:#2A3B74;--fdCo:#C3D4FF;--ltBg:#57294F;--ltCo:#FFC6E4;--warnBg:#453C3C;--warnCo:#FFD596;--pri:#F3F5FF;--priTx:#171C33;--tipBg:#3A4268;--tipTx:#F3F5FF;
   --sh:0 14px 48px rgba(0,0,0,.22);--pop:0 20px 64px rgba(0,0,0,.5);--overlay:rgba(6,8,18,.66);--dark:#F3F5FF;--darkTx:#171C33}
 *{box-sizing:border-box}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 b{font-weight:600}
 button{font:inherit;color:inherit}
 button:not(:disabled){cursor:pointer}
@@ -234,20 +237,32 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 a{color:inherit}
 h1,h2,p{margin:0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (hover:hover){
+  .q:hover,.sw:not(:disabled):hover,.round:hover,.loswitch:hover{box-shadow:0 0 0 5px var(--halo)}
+  .pill:hover,.btn:not(:disabled):hover{filter:brightness(1.07)}
+  .root:not(.dark) .pill:hover,.root:not(.dark) .btn:not(.pri):not(.save):not(:disabled):hover{filter:brightness(.96)}
+  .handle:not(.drag):hover{box-shadow:0 0 0 5px rgba(255,255,255,.22),0 2px 10px rgba(16,20,45,.32)}
+  .link:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px}
+  .diskbtn:hover .dbar{box-shadow:0 0 0 4px var(--halo)}
+  .btn.save:not(:disabled):hover{filter:brightness(1.06);transform:translateY(-1px);box-shadow:0 10px 24px var(--saveSh)}
+}
+.q,.sw,.round,.loswitch,.pill,.btn,.handle,.dbar{transition:box-shadow 150ms,filter 150ms,transform 150ms}
 .main{max-width:1280px;margin:0 auto;padding:32px;display:flex;flex-direction:column;gap:24px}
 header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .titles{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .tagline{font-size:13px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hamb{width:44px;height:44px;margin:0 -8px 0 -10px;border:0;background:transparent;display:flex;align-items:center;justify-content:center}
-.pill{height:40px;border-radius:20px;font-size:14px;border:0;background:var(--pri);color:var(--priTx);font-weight:500;padding:0 20px;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.pill{height:40px;border-radius:20px;font-size:14px;border:0;background:var(--pill);color:var(--pillTx);font-weight:500;padding:0 20px;display:flex;align-items:center;gap:10px;white-space:nowrap}
 .pill.ic{padding-left:8px}
-.round{width:40px;height:40px;border-radius:20px;border:0;background:var(--dlg);font-weight:600;font-size:18px}
+.round{width:40px;height:40px;border-radius:20px;border:0;background:var(--dlg);font-weight:600;font-size:18px;display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1}
+.round svg{display:block}
 .rel{position:relative}
 .pop{position:absolute;z-index:20;background:var(--dlg);border-radius:var(--r);box-shadow:var(--pop)}
 .menu{right:0;top:52px;width:240px;padding:8px;display:flex;flex-direction:column}
-.menu a,.menu button{display:block;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;font-weight:500;text-decoration:none}
+.menu a,.menu button{display:flex;align-items:center;gap:8px;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;font-weight:500;text-decoration:none}
 .menu a:hover,.menu button:hover{background:var(--chip)}
+.menu .ext{opacity:.6;flex:none}
 .menu .ver{padding:10px 12px;font-size:13px;color:var(--tx2)}
 .card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:24px}
 .hero{background:var(--hero);padding:28px;display:flex;flex-wrap:wrap;gap:40px;align-items:center}
@@ -265,7 +280,7 @@ h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .ttl{display:flex;align-items:center;gap:8px}
 h2{font-size:16px;font-weight:600}
 .ringtitle{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:600}
-.spin{transform-origin:130px 130px;animation:kwspin 2.4s linear infinite}
+.spin{position:absolute;inset:0;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,transparent 0deg,var(--spin) 45deg,transparent 90deg,transparent 360deg);opacity:.42;-webkit-mask:radial-gradient(closest-side,transparent 83.6%,#000 84.4%,#000 93.8%,transparent 94.6%);mask:radial-gradient(closest-side,transparent 83.6%,#000 84.4%,#000 93.8%,transparent 94.6%);animation:kwspin 2.6s linear infinite}
 @keyframes kwspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none;opacity:0}}
 .hw{position:relative;display:inline-flex}
@@ -279,13 +294,16 @@ h2{font-size:16px;font-weight:600}
 .dot{width:12px;height:12px;border-radius:6px;flex:none}
 .track{position:relative;height:44px;border-radius:22px;background:var(--barE)}
 .was,.fill{position:absolute;left:0;top:0;bottom:0;border-radius:22px}
+.fill{transition:width 180ms cubic-bezier(.2,.8,.2,1)}
 .was{opacity:.28}
 .fill-fd{background-color:var(--fd);background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.2) 0 2px,rgba(255,255,255,0) 2px 7px)}
 .fill-lt{background-color:var(--lt);background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.28) 0 2px,rgba(255,255,255,0) 2px 28px)}
-.handle{position:absolute;top:4px;height:36px;width:112px;border:0;border-radius:18px;background:#FFFFFF;color:#171C33;font-weight:500;font-size:14px;box-shadow:0 2px 8px rgba(16,20,45,.28);padding:0;white-space:nowrap;transition:transform 120ms;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.handle{position:absolute;top:4px;height:36px;width:112px;border:0;border-radius:18px;background:#FFFFFF;color:#171C33;font-weight:500;font-size:14px;box-shadow:0 2px 8px rgba(16,20,45,.28);padding:0;white-space:nowrap;transition:left 180ms cubic-bezier(.2,.8,.2,1),transform 120ms,box-shadow 150ms;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .handle.drag{cursor:grabbing}
-.bubble{position:absolute;z-index:15;bottom:48px;transform:translateX(-50%);filter:drop-shadow(0 10px 18px rgba(16,20,45,.28));pointer-events:none}
-.bubble>div{border-radius:14px;padding:12px 20px;min-width:104px;display:flex;flex-direction:column;align-items:center;white-space:nowrap}
+.bubble{position:absolute;z-index:15;bottom:48px;transform:translateX(-50%);transition:left 180ms cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 10px 18px rgba(16,20,45,.28));pointer-events:none}
+.bubble>div{border-radius:14px;min-width:132px;display:flex;flex-direction:column;align-items:stretch;white-space:nowrap;background:#FFFFFF;color:#171C33;overflow:hidden;text-align:center}
+.bubble .hd{display:flex;flex-direction:column;padding:7px 20px 6px}
+.bubble .bd{display:flex;flex-direction:column;padding:8px 20px 12px}
 .bubble .tg{font-size:13px;line-height:1.45;font-weight:600}
 .bubble .bv{font-size:20px;line-height:1.4;font-weight:600}
 .bubble .bn{font-size:14px}
@@ -314,7 +332,7 @@ h2{font-size:16px;font-weight:600}
 .loswitch .mini span{width:14px;height:14px;border-radius:7px;background:#FFFFFF}
 .axis{display:flex;gap:24px}
 .axis>div{flex:1;container-type:inline-size;position:relative;height:18px;font-size:13px;color:var(--tx2)}
-.axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.axis>div>span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .axis .pad{width:104px;flex:none}
 @container (max-width:560px){.ax{display:none}}
 .sw{width:48px;height:28px;border-radius:14px;border:0;background:var(--swOff);padding:3px;display:flex;justify-content:flex-start;flex:none}
@@ -329,6 +347,10 @@ h2{font-size:16px;font-weight:600}
 .pic{flex:1 1 320px;min-width:0;height:260px;border-radius:var(--r);background:var(--inp);display:flex;align-items:center;justify-content:center}
 .pic svg{width:100%;max-width:420px;height:auto}
 .storytext{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:10px;padding:8px 12px 8px 0}
+.eyebrow{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tx2)}
+.storyhead{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.storyhead h2{font-size:18px}
+.storytext h3{margin:0;font-size:15px;font-weight:600}
 .storytext p{font-size:15px;line-height:1.5;color:var(--tx2);min-height:46px;max-width:420px}
 .nav{display:flex;align-items:center;gap:8px;margin-top:8px}
 .nav .round{background:var(--chip)}
@@ -364,26 +386,37 @@ h2{font-size:16px;font-weight:600}
 .swrow{display:flex;align-items:center;gap:12px;font-size:15px}
 .swrow>span:nth-child(2){flex:1}
 .rules{display:flex;flex-direction:column;gap:14px}
-.bar{position:relative;z-index:10;padding:16px 24px;display:flex;align-items:center;gap:28px;flex-wrap:wrap;background:var(--barBg)}
+.ltotal{display:flex;align-items:baseline;gap:12px;border-top:1px solid var(--bd);padding-top:14px;font-weight:600}
+.ltotal span:first-child{flex:1}
+.left.on{box-shadow:var(--sh),0 0 0 2px var(--lo) inset}
+.bar{position:relative;z-index:10;padding:16px 24px;display:flex;align-items:center;gap:24px;flex-wrap:wrap;background:var(--barBg)}
 .bar.stick{position:sticky;bottom:16px}
 .opt{display:flex;align-items:center;gap:12px}
 .opt .two{display:flex;flex-direction:column;gap:2px}
-.opt .two>span:first-child{display:flex;align-items:center;gap:8px;font-weight:500}
+.opt .two>span:first-child{display:flex;align-items:center;gap:8px;font-weight:500;white-space:nowrap}
+.opt .two .small{max-width:180px}
 .lockpop{left:-12px;bottom:44px;width:320px;padding:20px;display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:1.5;border-radius:18px}
 .lockpop::after,.diskpop::after{content:"";position:absolute;left:28px;bottom:-6px;width:16px;height:16px;border-radius:3px;background:var(--dlg);transform:rotate(45deg)}
+.diskpop::after{background:var(--tipBg)}
 .lockpop .btn{height:40px;border-radius:20px}
-.diskbtn{border:0;background:transparent;padding:2px 0;display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:13px;text-align:left}
+.diskbtn{border:0;background:transparent;padding:2px 0;display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:13px;text-align:left;width:130px}
+.diskbtn .df{align-self:stretch;text-align:right;color:var(--tx2)}
+.diskbtn .df.short{color:var(--warnCo);font-weight:500}
+.dbar .nd{background:repeating-linear-gradient(135deg,var(--tx2) 0 3px,transparent 3px 6px)}
+.dbar .nd.short{background:repeating-linear-gradient(135deg,#E5484D 0 3px,transparent 3px 6px)}
 .diskbtn .dt{font-size:14px;font-weight:500}
 .dbar{display:flex;width:130px;height:12px;border-radius:6px;overflow:hidden;background:var(--barE)}
 .dbar.wide{width:auto;height:16px;border-radius:8px}
 .dbar .db{background:var(--dark)}
 .dbar .ot{background:var(--muted)}
-.diskpop{left:0;bottom:calc(100% + 14px);width:300px;padding:22px;display:flex;flex-direction:column;gap:14px;border-radius:18px}
+.diskpop{left:0;bottom:calc(100% + 14px);width:300px;padding:20px;display:flex;flex-direction:column;gap:12px;border-radius:14px;background:var(--tipBg);color:var(--tipTx);font-size:14px;--dark:var(--tipTx)}
+.diskpop .dbar{background:rgba(255,255,255,.16)}
+.diskpop .dbar .ot{background:rgba(255,255,255,.5)}
 .diskpop .li{display:flex;align-items:center;gap:10px}
 .diskpop .li span:nth-child(2){flex:1}
-.btn.save{background:var(--save);color:var(--saveTx);font-weight:600;box-shadow:0 6px 18px rgba(47,107,255,.35)}
+.btn.save{background:var(--save);color:var(--saveTx);font-weight:700;box-shadow:0 6px 18px var(--saveSh);padding:0 28px}
 .btn.save:disabled{background:var(--chip);color:var(--tx2);box-shadow:none}
-.summary{flex:1;text-align:right;font-size:15px;font-weight:500;white-space:nowrap}
+.summary{flex:1 1 0;min-width:0;text-align:right;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .summary.err{color:var(--warnCo);white-space:normal}
 .busy{flex:1;display:flex;flex-direction:column;gap:10px}
 .pbar{height:12px;border-radius:6px;background:var(--barE);display:flex}
@@ -730,6 +763,9 @@ class KeepwisePanel extends HTMLElement {
     const left = items.reduce((n, u) => n + u.bytes, 0);
     const data = full + lng + left;
     Object.assign(v, { items, file, empty, full, lng, left, data });
+    // Long-term values grow about evenly: what is there, spread over the time it covers.
+    const ltDays = a.oldest_statistic_ts ? (a.generated_at - a.oldest_statistic_ts) / DAY : 0;
+    v.ltPerYear = ltDays >= 14 ? (lng / ltDays) * 365 : 0;
 
     // Sizes with the edited settings.
     const durs = dr.fd !== sv.fd || dr.lt !== sv.lt || !sameExc(dr.exc, sv.exc);
@@ -824,8 +860,8 @@ class KeepwisePanel extends HTMLElement {
       drag: ui.drag === key, edit: ui.edit === key, idx: stops.indexOf(near), max: stops.length - 1,
     };
     s.tags = [...(value === was ? [t("tag.current")] : []), ...(value === def ? [t("tag.default")] : [])];
-    s.tbg = value === was ? color : value === def ? "var(--ha)" : "var(--tipBg)";
-    s.tco = value === was ? (this._dark() ? "#171C33" : "#FFFFFF") : value === def ? "#171C33" : "var(--tipTx)";
+    s.tbg = value === was ? color : "var(--ha)";
+    s.tco = value === was ? "#FFFFFF" : "#171C33";
     if (v.scan || !v.ready) {
       s.size = "\u00a0";
       s.old = "";
@@ -838,7 +874,7 @@ class KeepwisePanel extends HTMLElement {
     } else {
       s.size = size(v.targetLt);
       Object.assign(s, this._delta(v.lng, v.targetLt));
-      s.note = value === INF ? t("note.lt_forever", { size: size(v.targetLt) }) : t("note.about", { size: size(v.targetLt) });
+      s.note = value !== INF ? t("note.about", { size: size(v.targetLt) }) : v.ltPerYear ? t("note.lt_forever", { size: size(v.targetLt), grow: size(v.ltPerYear) }) : t("note.lt_forever_plain", { size: size(v.targetLt) });
     }
     return s;
   }
@@ -881,15 +917,15 @@ class KeepwisePanel extends HTMLElement {
       ? `<div class="pop menu" data-keep>
           ${v?.ready ? `<button data-a="details">${esc(t("menu.details"))}</button>` : ""}
           ${v && !v.scan && !v.busy && this._d?.recorder?.sqlite !== false ? `<button data-a="scan">${esc(t("menu.scan"))}</button>` : ""}
-          <a href="${REPO}#readme" target="_blank" rel="noopener">${esc(t("menu.docs"))}</a>
-          <a href="${REPO}/issues/new/choose" target="_blank" rel="noopener">${esc(t("menu.issue"))}</a>
+          <a href="${REPO}#readme" target="_blank" rel="noopener"><span>${esc(t("menu.docs"))}</span>${EXT}<span class="sr">${esc(t("menu.new_tab"))}</span></a>
+          <a href="${REPO}/issues/new/choose" target="_blank" rel="noopener"><span>${esc(t("menu.issue"))}</span>${EXT}<span class="sr">${esc(t("menu.new_tab"))}</span></a>
           <span class="ver">${esc(t("menu.version", { version: this._d?.version || "" }))}</span>
         </div>`
       : "";
     return `<header data-key="header">
       ${this._narrow ? `<button class="hamb" data-a="hamb" aria-label="${esc(t("menu.ha"))}">${MENU_ICON}</button>` : ""}
       ${LOGO}<div class="titles"><h1>${esc(t("app.name"))}</h1><span class="tagline">${esc(t("app.tagline"))}</span></div>${storyBtn}
-      <span class="rel"><button class="round" data-a="menu" aria-label="${esc(t("menu.more"))}" aria-expanded="${ui.menu}">⋯</button>${menu}</span>
+      <span class="rel"><button class="round" data-a="menu" aria-label="${esc(t("menu.more"))}" aria-expanded="${ui.menu}">${DOTS}</button>${menu}</span>
     </header>`;
   }
 
@@ -951,9 +987,8 @@ class KeepwisePanel extends HTMLElement {
     const outer = v.outer || this._ringOuter(v, () => []);
     const inner = v.inner || ring([], 90, 1);
     // While scanning, a faint highlight circles the ring so it never looks stuck.
-    const spin = scanning && d.running ? `<g class="spin"><circle cx="130" cy="130" r="116" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="70 659" style="stroke:url(#kwspin)"></circle></g>` : "";
-    const defs = `<defs><linearGradient id="kwspin" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--spin)" stop-opacity="0"></stop><stop offset="1" stop-color="var(--spin)" stop-opacity=".55"></stop></linearGradient></defs>`;
-    const ringHtml = `<div class="ringtitle"><span>${esc(t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260">${defs}<g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g>${spin}</svg>
+    const spin = scanning && d.running ? `<div class="spin" aria-hidden="true"></div>` : "";
+    const ringHtml = `<div class="ringtitle"><span>${esc(t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260"><g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g></svg>${spin}
       <div class="ringmid"><span class="big">${esc(big)}</span><span class="sub">${esc(sub)}</span></div></div>`;
     const storyBtn = v.ready && !v.scan ? `<button class="pill m" data-a="story"><span>${esc(t("header.story", { size: v.fileT }))}</span></button>` : "";
     const ringCol = `<div class="ringcol">${ringHtml}${scanInfo}${storyBtn}${v.tooBig ? `<span class="warnchip">${esc(t("toofull"))}</span>` : ""}</div>`;
@@ -988,7 +1023,7 @@ class KeepwisePanel extends HTMLElement {
       inside = `<div class="was" style="width:${at(s.wasPos, 60)};background:var(--${key})"></div><div class="fill fill-${key}" style="width:${at(s.pos, 60)}"></div>
         <button class="handle${s.drag ? " drag" : ""}" data-key="h-${key}" role="slider" data-slider="${key}" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="${s.max}" aria-valuenow="${s.idx}" aria-valuetext="${esc(s.val)}" style="left:${at(s.pos, -56)};transform:scale(${s.drag ? 1.06 : 1})">‹&nbsp; ${esc(s.val)} &nbsp;›</button>`;
       if (s.drag) {
-        inside += `<div class="bubble" role="tooltip" style="left:${at(s.pos, 0)}"><div style="background:${s.tbg};color:${s.tco}">${s.tags.map((g) => `<span class="tg">${esc(g)}</span>`).join("")}<span class="bv">${esc(s.val)}</span><span class="bn">${esc(s.note)}</span></div><svg aria-hidden="true" width="36" height="15" viewBox="0 0 28 12"><path d="M0 0h28c-5 0-7 3-9 6l-2.5 4c-1.3 2-3.7 2-5 0L9 6C7 3 5 0 0 0z" style="fill:${s.tbg}"></path></svg></div>`;
+        inside += `<div class="bubble" role="tooltip" style="left:${at(s.pos, 0)}"><div>${s.tags.length ? `<span class="hd" style="background:${s.tbg};color:${s.tco}">${s.tags.map((g) => `<span class="tg">${esc(g)}</span>`).join("")}</span>` : ""}<span class="bd"><span class="bv">${esc(s.val)}</span><span class="bn">${esc(s.note)}</span></span></div><svg aria-hidden="true" width="36" height="15" viewBox="0 0 28 12"><path d="M0 0h28c-5 0-7 3-9 6l-2.5 4c-1.3 2-3.7 2-5 0L9 6C7 3 5 0 0 0z" style="fill:#FFFFFF"></path></svg></div>`;
       }
       if (s.edit) {
         const ui = this._ui;
@@ -1028,7 +1063,7 @@ class KeepwisePanel extends HTMLElement {
     const st = this._storyText(v, i);
     return `<section class="card story" aria-label="${esc(t("scan.wait_label"))}" data-key="storycard">
       <div class="pic">${this._storySvg(i)}</div>
-      <div class="storytext"><h2>${esc(st.t)}</h2><p>${esc(st.b)}</p>
+      <div class="storytext"><div class="storyhead"><span class="eyebrow">${esc(t("story.eyebrow"))}</span><h2>${esc(t("story.heading"))}</h2></div><h3>${esc(st.t)}</h3><p>${esc(st.b)}</p>
         <div class="nav"><button class="round" data-a="cardBack" aria-label="${esc(t("story.prev_label"))}">‹</button><button class="round" data-a="cardNext" aria-label="${esc(t("story.next_label"))}">›</button><span class="small muted" style="padding-left:8px">${esc(t("story.n", { n: i + 1 }))}</span></div>
       </div></section>`;
   }
@@ -1117,17 +1152,23 @@ class KeepwisePanel extends HTMLElement {
     const dr = this._draft;
     const leftN = v.items.length;
     const delN = v.del.length;
-    const note = v.scan ? t("left.note_scan") : !leftN ? t("left.note_clean") : !delN ? t("left.note_none") : ui.clean ? t("left.note_will", { count: num(delN), total: num(leftN), size: size(v.delB) }) : t("left.note_off");
-    const rule = (on, a, label, text, n) =>
-      `<div class="swrow">${this._switch(on, `data-a="${a}" aria-label="${esc(label)}"`)}<span>${esc(text)}</span><span class="muted">${esc(num(n))}</span></div>`;
-    return `<section class="card left" data-key="left">
-      <div class="ttl"><span class="dot" style="background:var(--lo)"></span><h2>${esc(t("left.title"))}</h2>${this._help("left", t("left.title"))}<span class="lsum">${esc(size(v.left))}</span></div>
-      <div class="rules"><span class="small muted">${esc(t("left.keep_if"))}</span>
-        ${rule(dr.keepRecent, "keepRecent", t("left.recent_label"), t("left.recent"), v.recentN)}
-        ${rule(dr.keepDash, "keepDash", t("left.dash_label"), t("left.dashboard"), v.dashN)}
+    const head = `<div class="ttl"><span class="dot" style="background:var(--lo)"></span><h2>${esc(t("left.title"))}</h2>${this._help("left", t("left.title"))}<span class="lsum">${esc(size(v.left))}</span></div>`;
+    if (!ui.clean || !leftN) {
+      // Small until "Clean up" is switched on at the bar above.
+      const note = !leftN ? t("left.note_clean") : t("left.note_off");
+      return `<section class="card left" data-key="left">${head}<span class="muted" style="line-height:1.45">${esc(note)}</span></section>`;
+    }
+    const all = !dr.keepRecent && !dr.keepDash;
+    const row = (on, a, label, text, n) =>
+      `<div class="swrow">${this._switch(on, `data-a="${a}" aria-label="${esc(label)}"`)}<span>${esc(text)}</span><span class="muted">${esc(n)}</span></div>`;
+    return `<section class="card left on" data-key="left">${head}
+      <div class="rules"><span class="small muted">${esc(t("left.what"))}</span>
+        ${row(all, "leftAll", t("left.all_label"), t("left.all"), num(leftN))}
+        ${row(dr.keepRecent, "keepRecent", t("left.recent_label"), t("left.keep_recent"), num(v.recentN))}
+        ${row(dr.keepDash, "keepDash", t("left.dash_label"), t("left.keep_dash"), num(v.dashN))}
       </div>
-      <span class="muted" style="line-height:1.45">${esc(note)}</span>
-      <button class="link" data-a="openList" ${!leftN ? "disabled" : ""}>${esc(t("left.view_all", { count: num(leftN) }))} →</button>
+      <div class="ltotal"><span>${esc(t("left.total"))}</span><span>${esc(delN ? t("left.total_val", { count: num(delN), size: size(v.delB) }) : t("left.note_none"))}</span></div>
+      <button class="link" data-a="openList">${esc(t("left.view_all", { count: num(leftN) }))} →</button>
     </section>`;
   }
 
@@ -1151,7 +1192,7 @@ class KeepwisePanel extends HTMLElement {
     const night = `<div class="opt"><span class="rel" style="flex:none;display:flex">${this._switch(v.nightOn, `data-a="night" aria-label="${esc(t("night.title"))}"`, false, v.custom ? " lock" : "", v.custom ? LOCK : "")}${lockPop}</span>
       <div class="two"><span>${esc(t("night.title"))} ${this._help("night", t("night.title"), true)}</span><span class="small" style="color:${v.custom ? "var(--tx)" : "var(--tx2)"};font-weight:${v.custom ? 500 : 400}">${esc(nightSub)}</span></div></div>`;
     const noRoom = !v.scan && !v.fits;
-    const shrinkSub = v.scan ? t("shrink.after") : noRoom ? t("shrink.needs", { need: size(v.need), free: size(v.diskFree) }) : v.shr ? t("shrink.after") : t("shrink.keeps");
+    const shrinkSub = v.scan ? t("shrink.after") : noRoom ? t("shrink.needs", { need: size(v.need) }) : v.shr ? t("shrink.after") : t("shrink.keeps");
     const shrink = `<div class="opt">${this._switch(v.scan ? dr.shrink : v.shr, `data-a="shrink" aria-label="${esc(t("shrink.title"))}"`, noRoom)}
       <div class="two"><span>${esc(t("shrink.title"))} ${this._help("shrink", t("shrink.title"), true)}</span><span class="small muted" style="font-weight:${noRoom ? 500 : 400}">${esc(shrinkSub)}</span></div></div>`;
     const backup = this._backupOpt(v);
@@ -1159,14 +1200,19 @@ class KeepwisePanel extends HTMLElement {
     const dbW = `${Math.min(100, (v.file / total) * 100).toFixed(1)}%`;
     const other = Math.max(0, total - v.diskFree - v.file);
     const otW = `${Math.min(100, (other / total) * 100).toFixed(1)}%`;
-    const diskPop = ui.disk
-      ? `<div class="pop diskpop" data-keep><span style="display:flex;justify-content:space-between"><b>${esc(t("disk.title"))}</b><span>${esc(size(total))}</span></span>
-          <span class="dbar wide"><span class="db" style="width:${dbW}"></span><span class="ot" style="width:${otW}"></span></span>
-          <span class="li"><span class="dot" style="background:var(--dark)"></span><span>${esc(t("disk.db"))}</span><b>${esc(size(v.file))}</b></span>
-          <span class="li"><span class="dot" style="background:var(--muted)"></span><span>${esc(t("disk.other"))}</span><b>${esc(size(other))}</b></span>
-          <span class="li"><span class="dot" style="background:var(--ringE)"></span><span>${esc(t("disk.free_row"))}</span><b>${esc(size(v.diskFree))}</b></span></div>`
+    // Space a shrink needs for its temporary copy, shown on the disk bar.
+    const wantShrink = !v.scan && dr.shrink;
+    const ndW = wantShrink ? `${Math.min(100, (Math.min(v.need, v.diskFree) / total) * 100).toFixed(1)}%` : "0%";
+    const segs = `<span class="db" style="width:${dbW}"></span><span class="ot" style="width:${otW}"></span>${wantShrink ? `<span class="nd${noRoom ? " short" : ""}" style="width:${ndW}"></span>` : ""}`;
+    const diskPop = ui.help === "disk"
+      ? `<span class="pop diskpop" role="tooltip"><span style="display:flex;justify-content:space-between"><b>${esc(t("disk.title"))}</b><span>${esc(size(total))}</span></span>
+          <span class="dbar wide">${segs}</span>
+          <span class="li"><span class="dot" style="background:var(--tipTx)"></span><span>${esc(t("disk.db"))}</span><b>${esc(size(v.file))}</b></span>
+          <span class="li"><span class="dot" style="background:rgba(255,255,255,.5)"></span><span>${esc(t("disk.other"))}</span><b>${esc(size(other))}</b></span>
+          <span class="li"><span class="dot" style="background:rgba(255,255,255,.16)"></span><span>${esc(t("disk.free_row"))}</span><b>${esc(size(v.diskFree))}</b></span>
+          ${wantShrink ? `<span class="li"><span class="dot" style="background:${noRoom ? "#E5484D" : "rgba(255,255,255,.5)"}"></span><span>${esc(t("disk.need_row"))}</span><b>${esc(size(v.need))}</b></span>` : ""}</span>`
       : "";
-    const disk = `<span class="rel"><button class="diskbtn" data-a="disk" aria-label="${esc(t("disk.label"))}" aria-expanded="${ui.disk}"><span class="dt">${esc(t("disk.title"))}</span><span class="dbar"><span class="db" style="width:${dbW}"></span><span class="ot" style="width:${otW}"></span></span><span>${esc(t("disk.free", { size: size(v.diskFree) }))} ⌃</span></button>${diskPop}</span>`;
+    const disk = `<span class="rel" data-help="disk"><button class="diskbtn" data-a="help" data-help="disk" aria-label="${esc(t("disk.label"))}"><span class="dt">${esc(t("disk.title"))}</span><span class="dbar">${segs}</span><span class="df${noRoom ? " short" : ""}">${esc(t(noRoom ? "disk.short" : "disk.free", { size: size(v.diskFree) }))}</span></button>${diskPop}</span>`;
     let summary = "";
     if (v.scan) summary = t("save.after_scan");
     else if (ui.done && !v.dirty) summary = `✓ ${ui.done}`;
@@ -1175,7 +1221,7 @@ class KeepwisePanel extends HTMLElement {
     else if (v.dirty) summary = t("save.not_saved");
     const active = v.dirty && !v.scan;
     const saveT = v.needAsk && !v.scan ? t("save.clean") : t("save.save");
-    return `<div class="card bar${stick ? " stick" : ""}" data-key="bar">${night}${shrink}${backup}${disk}
+    return `<div class="card bar${stick ? " stick" : ""}" data-key="bar">${night}${shrink}${disk}${backup}
       <span class="summary d" role="status">${esc(summary)}</span>
       <button class="btn save lg d" data-a="save" ${active ? "" : "disabled"}>${esc(saveT)}</button></div>`;
   }
@@ -1497,6 +1543,14 @@ class KeepwisePanel extends HTMLElement {
         ui.clean = !ui.clean;
         changed();
         break;
+      case "leftAll": {
+        const all = !dr.keepRecent && !dr.keepDash;
+        dr.keepRecent = all;
+        dr.keepDash = all;
+        ui.over = {};
+        changed();
+        break;
+      }
       case "keepRecent":
         dr.keepRecent = !dr.keepRecent;
         ui.over = {};
