@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- "Orphaned data" instead of "Removed entities"; the card is called "What to clean up", with a new help text and "Total data removed".
+- "View and pick" and "Add +" sit at the bottom edge of their cards.
+- Ring: title centred, the growth factor ("2.0× today") in the pill on the ring, laps with a clear shadow.
+- Exceptions: ↑/↓ for long-term too, ↗/↘ in the size column, "+X / month" instead of "grows" for forever.
+- README with one screenshot.
+
 ## 0.10.0
 
 - Full detail and long-term pull each other along: long-term shorter than full detail takes full detail with it.

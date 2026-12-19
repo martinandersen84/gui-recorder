@@ -7,22 +7,20 @@ Keepwise is a Home Assistant integration that shows how long Home Assistant keep
 > [!NOTE]
 > **Early version.** Everything below works, but test it on a copy or with a fresh backup first.
 
-![Keepwise in the light theme](docs/screenshots/light.png)
+![Keepwise](docs/screenshots/dark.png)
 
 ## What it does
 
 Keepwise is one page with one save button.
 
-- **How long your database keeps history:** three bars, one each for full detail (every single change), long-term statistics (one value per hour) and removed entities (history of entities that no longer exist). Drag a handle to change how long data is kept. **Tap a handle to type your own duration**, for example 45 days. Stops go up to 5 and 10 years and forever. Long-term statistics start at 7 days and are never kept shorter than full detail: the two handles pull each other along. Keep in mind that history graphs and the logbook show full detail; further back they only have the hourly long-term values. The ring and the sizes next to the bars show right away what the database will be: a smaller size shows the old one struck through, a larger one shows how much is added.
+- **How long your database keeps history:** three bars, one each for full detail (every single change), long-term statistics (one value per hour) and orphaned data (history of entities that no longer exist). Drag a handle to change how long data is kept. **Tap a handle to type your own duration**, for example 45 days. Stops go up to 5 and 10 years and forever. Long-term statistics start at 7 days and are never kept shorter than full detail: the two handles pull each other along. Keep in mind that history graphs and the logbook show full detail; further back they only have the hourly long-term values. The ring and the sizes next to the bars show right away what the database will be: a smaller size shows the old one struck through, a larger one shows how much is added.
 - **Exceptions:** keep single entities or devices longer or shorter than the bars.
-- **Removed entities:** switch on "Clean up" on the third bar and the card below opens: clean up all removed entities, or keep those that still had data in the last 30 days or appear on a dashboard. The total shows how many go. "View and pick" lists every entity to pick single ones. Data used by the Energy dashboard is never offered. Entities you deliberately keep are remembered.
+- **Orphaned data:** switch on "Clean up" on the third bar and the card "What to clean up" opens: clean up all orphaned data, or keep entities that still had data in the last 30 days or appear on a dashboard. The total shows how many go. "View and pick" lists every entity to pick single ones. Data used by the Energy dashboard is never offered. Entities you deliberately keep are remembered.
 - **Clean up every night** (04:30): applies your settings. As soon as anything differs from Home Assistant's defaults (10 days of full detail, long-term forever, no exceptions), it is required and stays on.
 - **Save bar,** in the order things happen: **Back up first** (on by default) creates a Home Assistant backup with the database before anything is deleted. The **Home Assistant disk** bar shows the space the backup and the shrink need (hover for details). **Shrink file** gives freed space back to the disk. **Clean up every night** keeps it that way. Under the save button you see the expected size and "Discard changes". The ⋯ menu has "Reset to Home Assistant defaults".
 - **Before anything is deleted,** a window lists what changes. You confirm with a checkbox that deleted data can only be brought back from a backup. If the backup fails, nothing is deleted.
 - **Scanning:** while Keepwise scans the database (on the first start or with "Scan again"), the page shows the progress and some cards about where the data comes from. Home Assistant sends a notification when the scan is done. The ⋯ menu has the database details, "Scan again", the documentation and the version.
 - Follows Home Assistant's light and dark theme and works on phones. Keepwise adds its own icon to the sidebar.
-
-![Keepwise in the dark theme](docs/screenshots/dark.png)
 
 The panel is in English. A German version follows.
 
@@ -37,7 +35,7 @@ You open a history graph and it stops after 10 days, or it turns into a smoother
 
 ### Free up space: where to start
 
-1. **Clean up removed entities first.** Most databases still hold the history of devices and sensors that no longer exist. Switch on **Clean up** on the third bar. We recommend keeping **Keep if on a dashboard** on, so nothing you still look at disappears.
+1. **Clean up orphaned data first.** Most databases still hold the history of devices and sensors that no longer exist. Switch on **Clean up** on the third bar. We recommend keeping **Keep if on a dashboard** on, so nothing you still look at disappears.
 2. Data used by the **Energy dashboard** is never deleted, whatever you choose.
 3. Then shorten **Full detail statistics** if you like, and add exceptions for what you want to keep longer.
 4. Switch on **Shrink file** so the freed space goes back to the disk, and press **Save and clean up**.
@@ -46,7 +44,7 @@ You open a history graph and it stops after 10 days, or it turns into a smoother
 
 Shrinking writes a temporary copy of the cleaned-up database, so it needs about that much free space. If the disk is too full, the save bar says so under **Shrink file**. Then shrink in two rounds:
 
-1. Lower **Full detail statistics** for now, switch on **Clean up** for removed entities and add exceptions for the data you definitely want to keep. Data that gets deleted is gone, so set the exceptions first.
+1. Lower **Full detail statistics** for now, switch on **Clean up** for orphaned data and add exceptions for the data you definitely want to keep. Data that gets deleted is gone, so set the exceptions first.
 2. Save and clean up with **Shrink file** on. The database is now small enough to shrink.
 3. Afterwards you can set **Full detail statistics** higher again. From then on the database grows back slowly to the new size, and the nightly cleanup keeps it there.
 
@@ -92,7 +90,7 @@ Keepwise opens the database file read-only.
 - **Preview:** full detail of each entity is scaled from the days it covers today to the days you choose; long-term values are cut by the share older than the duration you choose.
 - **Settings** are stored in Home Assistant's `.storage/keepwise.settings`.
 
-### Deleting data of removed entities
+### Deleting orphaned data
 
 Keepwise uses Home Assistant's own tools: `recorder.purge_entities` for raw values and the recorder's clear statistics function for long-term values. Before anything is deleted, Keepwise checks that:
 

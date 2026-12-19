@@ -275,6 +275,7 @@ h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .ring svg{width:100%;height:100%;overflow:visible}
 .seg{transition:stroke-dasharray 400ms,stroke 400ms,stroke-dashoffset 400ms,opacity 400ms}
 .tip0{filter:drop-shadow(0 0 3px rgba(10,14,40,.55))}
+.lapc{filter:drop-shadow(0 0 4px rgba(6,8,24,.75)) drop-shadow(0 0 1px rgba(6,8,24,.9))}
 .lapc{transition:stroke-dasharray ${LAP_MS}ms linear,opacity 200ms}
 .laptag rect{fill:var(--fd)}.laptag text{fill:#FFFFFF;font:700 13px Figtree,system-ui,sans-serif}
 .laptag{transform-origin:130px 12px;animation:kwpop 500ms cubic-bezier(.3,1.6,.5,1)}
@@ -290,7 +291,7 @@ h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .herocol .ttl{height:24px}.herocol .ttl h2{font-weight:500}
 .ttl{display:flex;align-items:center;gap:8px}
 h2{font-size:16px;font-weight:600}
-.ringtitle{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;height:24px;align-self:flex-start}
+.ringtitle{display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:700;height:24px;align-self:stretch}
 .spin{position:absolute;inset:0;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,transparent 0deg,var(--spin) 45deg,transparent 90deg,transparent 360deg);opacity:.42;-webkit-mask:radial-gradient(closest-side,transparent 83.6%,#000 84.4%,#000 93.8%,transparent 94.6%);mask:radial-gradient(closest-side,transparent 83.6%,#000 84.4%,#000 93.8%,transparent 94.6%);animation:kwspin 2.6s linear infinite}
 @keyframes kwspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none;opacity:0}}
@@ -388,7 +389,7 @@ h2{font-size:16px;font-weight:600}
 .vchip .sel{background-color:transparent;padding-left:6px;color:inherit}
 .vchip .sel:focus-visible{outline:none}
 .vchip:focus-within{outline:3px solid #2F6BFF;outline-offset:3px}
-.sel.ltsel:focus-visible{outline-color:var(--lt)}
+.vchip.lt:focus-within{outline-color:var(--lt)}
 .vchip.g{padding-left:0}
 .cb{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin:0;flex:none;border-radius:6px;border:2px solid var(--cb);background:transparent center/12px 10px no-repeat;vertical-align:middle;cursor:pointer}
 .cb:checked{border-color:var(--pri);background-color:var(--pri);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.2l3 3 6-6.7'/%3E%3C/svg%3E")}
@@ -396,6 +397,7 @@ h2{font-size:16px;font-weight:600}
 .cb:disabled{opacity:.4;cursor:not-allowed}
 .link{align-self:flex-start;height:40px;border:0;background:transparent;font-weight:500;padding:0 8px;margin-left:-8px}
 .link:disabled{opacity:.5}
+.link.foot{margin-top:auto}
 .swrow{display:flex;align-items:center;gap:12px;font-size:15px}
 .swrow>span:nth-child(2){flex:1}
 .rules{display:flex;flex-direction:column;gap:14px}
@@ -881,7 +883,7 @@ class KeepwisePanel extends HTMLElement {
     const months = Math.max(1, Math.round((dr.fd === INF ? 0 : dr.fd - sv.fd) / 30));
     let sub = empty >= 5e7 ? t("ring.empty", { size: size(empty) }) : t("ring.today");
     if (preview) {
-      sub = total === INF ? t("ring.per_month", { size: size(perMonth) }) : grow ? `${tn("ring.in_months", months)} · ${t("ring.times", { x: (fin / file).toFixed(1) })}` : shr ? t("ring.instead", { size: size(file) }) : t("ring.file_stays", { size: size(file) });
+      sub = total === INF ? t("ring.per_month", { size: size(perMonth) }) : grow ? tn("ring.in_months", months) : shr ? t("ring.instead", { size: size(file) }) : t("ring.file_stays", { size: size(file) });
     }
     v.big = preview ? (total === INF ? t("ring.no_limit") : size(total)) : size(file);
     v.sub = sub;
@@ -1047,7 +1049,7 @@ class KeepwisePanel extends HTMLElement {
     const lapDelay = (k) => Math.max(0, moving.indexOf(k)) * LAP_MS;
     const circles = (list, r) =>
       list.map((c) => `<circle class="seg${c.lap != null ? " lapc" : ""}${c.tip ? " tip0" : ""}" cx="130" cy="130" r="${r}" fill="none" stroke-width="${c.w}" stroke-linecap="${c.lap != null ? "butt" : "round"}" stroke-dasharray="${c.d}" stroke-dashoffset="${c.o}" transform="rotate(-90 130 130)" style="stroke:${c.c}${c.op != null ? `;opacity:${c.op}` : ""}${c.lap != null ? `;transition-delay:${lapDelay(c.lap)}ms` : ""}"></circle>`).join("");
-    const lapTag = v.times ? `<g class="laptag" data-key="lt-${v.times.toFixed(1)}"><rect x="104" y="0" width="52" height="24" rx="12"></rect><text x="130" y="16.5" text-anchor="middle">${esc(t("ring.times_short", { x: v.times.toFixed(1) }))}</text></g>` : "";
+    const lapTag = v.times ? `<g class="laptag" data-key="lt-${v.times.toFixed(1)}"><rect x="88" y="0" width="84" height="24" rx="12"></rect><text x="130" y="16.5" text-anchor="middle">${esc(t("ring.times_short", { x: v.times.toFixed(1) }))}</text></g>` : "";
     const outer = v.outer || this._ringOuter(v, () => []);
     const inner = v.inner || ring([], 90, 1);
     // While scanning, a faint highlight circles the ring so it never looks stuck.
@@ -1185,6 +1187,8 @@ class KeepwisePanel extends HTMLElement {
         const df = e.fd !== "g" && fdv !== dr.fd;
         const dl = e.lt !== "g" && val(e.lt, dr.lt) !== dr.lt;
         const arrow = df ? (fdv > dr.fd ? "↑" : "↓") : "";
+        const ltv = val(e.lt, dr.lt);
+        const ltArrow = dl ? (ltv > dr.lt ? "↑" : "↓") : "";
         const members = this._members(e);
         const kind = e.kind === "device" ? t("kind.device_n", { count: members.length }) : t(`kind.${e.kind}`);
         let sz = "…";
@@ -1193,12 +1197,16 @@ class KeepwisePanel extends HTMLElement {
           const pD = previewParts(this._d.analysis, toSettings(dr), this._reg(), members);
           const pS = previewParts(this._d.analysis, toSettings(this._saved), this._reg(), members);
           const after = fdv === INF && e.fd !== "g" ? INF : Math.max(0, now + pD.raw + pD.longTerm - pS.raw - pS.longTerm);
-          sz = after === INF ? `${size(now)} → ${t("exc.grows")}` : size(after) !== size(now) ? `${size(now)} → ${size(after)}` : size(now);
+          const a = this._d.analysis;
+          const ltDays = a.oldest_statistic_ts ? Math.max(1, (a.generated_at - a.oldest_statistic_ts) / DAY) : 0;
+          const ltNow = members.reduce((n, id) => n + (a.entities?.[id]?.[1] || 0) * a.bytes_per_stat, 0);
+          const perMonth = pD.growthPerDay * 30 + (ltv === INF && ltDays ? (ltNow / ltDays) * 30 : 0);
+          sz = after === INF ? `${size(now)} ↗ ${t("size.grows_month", { size: size(perMonth) })}` : size(after) === size(now) ? size(now) : `${size(now)} ${after > now ? "↗" : "↘"} ${size(after)}`;
         }
         return `<tr data-key="x-${esc(k)}"><td><input class="cb" type="checkbox" aria-label="${esc(t("exc.select", { name }))}" data-in="excSel" data-id="${esc(k)}" ${ui.sel[k] ? "checked" : ""}></td>
           <th scope="row">${esc(name)}</th><td><span class="chip">${esc(kind)}</span></td>
           <td data-label="${esc(t("exc.col_full"))}"><span class="vchip${df ? "" : " g"}" style="background:${df ? "var(--fdBg)" : "transparent"};color:${df ? "var(--fdCo)" : "var(--tx2)"}">${arrow}<select class="sel" data-in="excFd" data-id="${esc(k)}" data-value="${esc(e.fd)}" aria-label="${esc(t("exc.full_for", { name }))}">${opts(e.fd, false)}</select></span></td>
-          <td data-label="${esc(t("exc.col_long"))}"><select class="sel ltsel" data-in="excLt" data-id="${esc(k)}" data-value="${esc(e.lt)}" aria-label="${esc(t("exc.long_for", { name }))}" style="background-color:${dl ? "var(--ltBg)" : "transparent"};color:${dl ? "var(--ltCo)" : "var(--tx2)"}">${opts(e.lt, false)}</select></td>
+          <td data-label="${esc(t("exc.col_long"))}"><span class="vchip lt${dl ? "" : " g"}" style="background:${dl ? "var(--ltBg)" : "transparent"};color:${dl ? "var(--ltCo)" : "var(--tx2)"}">${ltArrow}<select class="sel ltsel" data-in="excLt" data-id="${esc(k)}" data-value="${esc(e.lt)}" aria-label="${esc(t("exc.long_for", { name }))}">${opts(e.lt, false)}</select></span></td>
           <td style="white-space:nowrap">${esc(sz)}</td></tr>`;
       });
       table = `<div style="overflow-x:auto"><table class="t tex"><thead><tr>
@@ -1208,7 +1216,7 @@ class KeepwisePanel extends HTMLElement {
         </tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
     }
     return `<section class="card exc" data-key="exc"><div class="ttl"><h2>${esc(t("exc.title"))}</h2>${this._help("exc", t("exc.title"))}</div>
-      ${bulk}${table}<button class="link" data-a="openAdd">${esc(t("exc.new"))}</button></section>`;
+      ${bulk}${table}<button class="link foot" data-a="openAdd">${esc(t("exc.new"))}</button></section>`;
   }
 
   _leftoverCard(v) {
@@ -1226,13 +1234,13 @@ class KeepwisePanel extends HTMLElement {
     const row = (on, a, label, text, n) =>
       `<div class="swrow">${this._switch(on, `data-a="${a}" aria-label="${esc(label)}"`)}<span>${esc(text)}</span><span class="muted">${esc(n)}</span></div>`;
     return `<section class="card left on" data-key="left">${head}
-      <div class="rules"><span class="small muted">${esc(t("left.what"))}</span>
+      <div class="rules">
         ${row(all, "leftAll", t("left.all_label"), t("left.all"), num(leftN))}
         ${row(dr.keepRecent, "keepRecent", t("left.recent_label"), t("left.keep_recent"), num(v.recentN))}
         ${row(dr.keepDash, "keepDash", t("left.dash_label"), t("left.keep_dash"), num(v.dashN))}
       </div>
-      <div class="ltotal"><span>${esc(t("left.total"))}</span><span>${esc(delN ? tn("left.total_n", delN) : t("left.note_none"))}</span></div>
-      <button class="link" data-a="openList">${esc(t("left.view_pick"))} <span class="cnt">· ${esc(num(leftN))}</span> →</button>
+      <div class="ltotal"><span>${esc(t("left.total"))}</span><span>${esc(num(delN))}</span></div>
+      <button class="link foot" data-a="openList">${esc(t("left.view_pick"))} <span class="cnt">· ${esc(num(leftN))}</span> →</button>
     </section>`;
   }
 
