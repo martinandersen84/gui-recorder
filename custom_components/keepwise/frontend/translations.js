@@ -84,8 +84,8 @@ export const TRANSLATIONS = {
   "scan.wait_label": "While you wait",
   "exc.title": "Exceptions",
   "exc.selected": "{count} selected",
-  "exc.bulk_full": "Full detail…",
-  "exc.bulk_long": "Long-term…",
+  "exc.bulk_full": "Set full detail",
+  "exc.bulk_long": "Set long-term",
   "exc.bulk_full_label": "Full detail for selection",
   "exc.bulk_long_label": "Long-term for selection",
   "exc.remove": "Remove",
@@ -293,7 +293,7 @@ export const TRANSLATIONS = {
   "left.all_label": "Clean up all removed entities",
   "left.keep_recent": "Keep if newer than 30 days",
   "left.keep_dash": "Keep if on a dashboard",
-  "left.total": "Total",
+  "left.total": "Total removed",
   "left.total_val": "{count} · {size}",
   "menu.new_tab": "opens in a new tab",
   "ring.times": "{x}× today",
@@ -305,7 +305,17 @@ export const TRANSLATIONS = {
   "ask.backup_no_room_text": "The backup needs about {need}, {free} is free. Choose another backup location, or switch off “Back up first” to clean up without one.",
   "ask.backup_settings": "Backup settings",
   "ask.ack": "I understand that deleted data can only be brought back from a backup.",
-  "ask.ack_nobackup": "I clean up without a backup. Deleted data cannot be brought back."
+  "ask.ack_nobackup": "I clean up without a backup. Deleted data cannot be brought back.",
+  "size.per_month": "+{size} / month",
+  "ring.times_short": "{x}×",
+  "left.total_n_one": "{count} entity",
+  "left.total_n_other": "{count} entities",
+  "left.view_pick": "View and pick",
+  "save.discard": "Discard changes",
+  "menu.reset": "Reset to Home Assistant defaults…",
+  "reset.title": "Reset to Home Assistant defaults?",
+  "reset.text": "This sets **full detail to 10 days** and **long-term to forever**, removes **all exceptions**, switches off the cleanup of removed entities and puts the switches back to their defaults.\n\nNothing changes until you save.",
+  "reset.do": "Reset"
  },
  "de": {
   "app.tagline": "",
@@ -612,6 +622,16 @@ export const TRANSLATIONS = {
   "ask.backup_no_room_text": "",
   "ask.backup_settings": "",
   "ask.ack": "",
-  "ask.ack_nobackup": ""
+  "ask.ack_nobackup": "",
+  "size.per_month": "",
+  "ring.times_short": "",
+  "left.total_n_one": "",
+  "left.total_n_other": "",
+  "left.view_pick": "",
+  "save.discard": "",
+  "menu.reset": "",
+  "reset.title": "",
+  "reset.text": "",
+  "reset.do": ""
  }
 };

@@ -28,6 +28,8 @@ const ADD_LIMIT = 60; // rows in the "+ New" dialog
 const JOB_STEPS = ["backup", "delete", "cleanup", "shrink"];
 const ERRORS = ["integrations_failing", "analysis_old", "not_started", "busy", "no_backup"];
 const EXC_OPTIONS = ["g", "1", "7", "10", "30", "90", "365", "730", "1095", "1825", "3650", "inf"];
+const MAX_LAPS = 6; // extra laps drawn on the ring when the database grows
+const LAP_MS = 550;
 const UNITS = [["1", "unit.days"], ["7", "unit.weeks"], ["30", "unit.months"], ["365", "unit.years"]];
 
 // ----- Small helpers -----
@@ -270,9 +272,14 @@ h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .hero{background:var(--hero);padding:28px;display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
 .ringcol{flex:none;display:flex;flex-direction:column;gap:14px;align-items:center;width:260px}
 .ring{position:relative;width:260px;height:260px}
-.ring svg{width:100%;height:100%}
+.ring svg{width:100%;height:100%;overflow:visible}
 .seg{transition:stroke-dasharray 400ms,stroke 400ms,stroke-dashoffset 400ms,opacity 400ms}
 .tip0{filter:drop-shadow(0 0 3px rgba(10,14,40,.55))}
+.lapc{transition:stroke-dasharray ${LAP_MS}ms linear,opacity 200ms}
+.laptag rect{fill:var(--fd)}.laptag text{fill:#FFFFFF;font:700 13px Figtree,system-ui,sans-serif}
+.laptag{transform-origin:130px 12px;animation:kwpop 500ms cubic-bezier(.3,1.6,.5,1)}
+@keyframes kwpop{0%{transform:scale(.4);opacity:0}100%{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.laptag{animation:none}.lapc{transition-delay:0ms!important}}
 .ringmid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}
 .big{font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
 .sub{font-size:13px;color:var(--tx2);max-width:150px}
@@ -361,14 +368,14 @@ h2{font-size:16px;font-weight:600}
 .nav .round{background:var(--chip)}
 .muted{color:var(--tx2)}
 .small{font-size:13px}
-.boxes{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.boxes{display:flex;flex-wrap:wrap;gap:24px;align-items:stretch}
 .exc{flex:2 1 640px;min-width:0;display:flex;flex-direction:column;gap:12px}
 .left{flex:1 1 300px;display:flex;flex-direction:column;gap:20px;background:linear-gradient(var(--lo),var(--lo)) top/100% 4px no-repeat,var(--card)}
 .exc{background:linear-gradient(90deg,var(--fd),var(--lt)) top/100% 4px no-repeat,var(--card)}
 .c-fd{color:var(--fd);font-weight:600}.c-lt{color:var(--lt);font-weight:600}
 .lsum{flex:1;text-align:right;font-size:16px;font-weight:600}
 .bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--chip);border-radius:14px;padding:10px 14px}
-.bulk .sel{background-color:var(--dlg)}
+.bulk .sel{background-color:var(--dlg);min-width:150px}
 .bulk .btn{height:34px;border-radius:17px}
 .t{border-collapse:separate;border-spacing:0;width:100%}
 .t th,.t td{padding:10px 8px;border-bottom:1px solid var(--bd);font-size:14px;text-align:left;vertical-align:middle}
@@ -381,6 +388,7 @@ h2{font-size:16px;font-weight:600}
 .vchip .sel{background-color:transparent;padding-left:6px;color:inherit}
 .vchip .sel:focus-visible{outline:none}
 .vchip:focus-within{outline:3px solid #2F6BFF;outline-offset:3px}
+.sel.ltsel:focus-visible{outline-color:var(--lt)}
 .vchip.g{padding-left:0}
 .cb{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin:0;flex:none;border-radius:6px;border:2px solid var(--cb);background:transparent center/12px 10px no-repeat;vertical-align:middle;cursor:pointer}
 .cb:checked{border-color:var(--pri);background-color:var(--pri);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.2l3 3 6-6.7'/%3E%3C/svg%3E")}
@@ -393,8 +401,12 @@ h2{font-size:16px;font-weight:600}
 .rules{display:flex;flex-direction:column;gap:14px}
 .ltotal{display:flex;align-items:baseline;gap:12px;border-top:1px solid var(--bd);padding-top:14px;font-weight:600}
 .ltotal span:first-child{flex:1}
-.left.on{box-shadow:var(--sh),0 0 0 2px var(--lo) inset}
-.bar{position:relative;z-index:10;padding:16px 24px;display:flex;align-items:center;gap:40px;flex-wrap:wrap;background:var(--barBg)}
+.left{position:relative}
+.left.on::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 2px var(--lo);background:linear-gradient(to bottom,rgba(246,180,80,0),rgba(246,180,80,.22),rgba(246,180,80,0)) no-repeat;background-size:100% 45%;opacity:0;animation:kwglow 1.3s ease-out}
+@keyframes kwglow{0%{opacity:1;background-position:0 -80%}65%{opacity:1}100%{opacity:0;background-position:0 180%}}
+@media (prefers-reduced-motion:reduce){.left.on::after{animation:none}}
+.link .cnt{color:var(--tx2);font-weight:400}
+.bar{position:relative;z-index:10;padding:16px 24px;display:flex;align-items:center;gap:32px;flex-wrap:wrap;background:var(--barBg)}
 .bar.stick{position:sticky;bottom:16px}
 .opt{display:flex;align-items:center;gap:12px}
 .opt .two{display:flex;flex-direction:column;gap:2px}
@@ -422,6 +434,8 @@ h2{font-size:16px;font-weight:600}
 .btn.save{background:var(--save);color:var(--saveTx);font-weight:700;box-shadow:0 6px 18px var(--saveSh);padding:0 28px}
 .btn.save:disabled{background:var(--chip);color:var(--tx2);box-shadow:none}
 .summary{font-size:13px;font-weight:500;color:var(--tx2);white-space:nowrap;text-align:center;min-height:18px}
+.undo{border:0;background:transparent;padding:0;font:inherit;color:var(--tx2);text-decoration:underline;text-underline-offset:2px}
+.undo:hover{color:var(--tx)}
 .savecol{margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:6px}
 .grp{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
 .grp .sep{width:1px;height:36px;background:var(--bd)}
@@ -848,22 +862,20 @@ class KeepwisePanel extends HTMLElement {
       ? ring(grow ? parts(full, lng, left, 0) : parts(target, targetLt, leftA, 0), 90, Math.min(1, grow ? file / fin : fin / file))
       : ring([], 90, 1);
     v.outerOp = show ? 0.3 : 1;
-    // Growing: a full circle is today's size; what comes on top runs on as extra laps.
+    // Growing: a full circle is today's size; what comes on top runs on as extra laps, drawn one after another.
     const C1 = 2 * Math.PI * 116;
-    const noLap = { c: "none", w: 0, d: "0 999", o: 0 };
-    v.laps = [noLap, noLap];
+    v.laps = [];
     v.times = 0;
-    if (show && grow && total !== INF) {
+    const growing = show && grow && total !== INF;
+    const extra = growing ? fin / file - 1 : 0;
+    for (let k = 0; k < MAX_LAPS; k++) {
+      const f = Math.max(0, Math.min(1, extra - k));
+      v.laps.push({ c: "var(--fd)", w: 14, d: `${(C1 * f).toFixed(1)} ${C1.toFixed(1)}`, o: 0, op: f > 0 ? Math.min(1, 0.5 + 0.12 * k) : 0, lap: k, tip: f > 0 && (f < 1 || k === MAX_LAPS - 1 || extra - k - 1 <= 0) });
+    }
+    if (growing) {
       v.outer = ring(parts(full, lng, left, empty), 116, 1);
       v.inner = ring([], 90, 1);
       v.outerOp = 0.35;
-      const extra = fin / file - 1;
-      const whole = Math.floor(extra);
-      const rest = Math.max(0.02, extra - whole);
-      v.laps = [
-        whole >= 1 ? { c: "var(--fd)", w: 14, d: `${C1.toFixed(1)} 0`, o: 0, op: 0.55 } : noLap,
-        { c: "var(--fd)", w: 14, d: `${(C1 * rest).toFixed(1)} ${(C1 * (1 - rest)).toFixed(1)}`, o: 0, tip: true },
-      ];
       v.times = fin / file;
     }
     const months = Math.max(1, Math.round((dr.fd === INF ? 0 : dr.fd - sv.fd) / 30));
@@ -894,7 +906,7 @@ class KeepwisePanel extends HTMLElement {
     const def = key === "fd" ? HA_RAW_DAYS : INF;
     const color = key === "fd" ? "var(--fd)" : "var(--lt)";
     // Long-term values never go shorter than full detail.
-    const stops = stopsWith(list, was).filter((x) => key === "fd" || x >= dr.fd || x === value);
+    const stops = stopsWith(list, was);
     const near = nearestStop(stops, posOf(value));
     const s = {
       key, value, was, stops, val: dur(value), pos: posOf(value), wasPos: posOf(was),
@@ -909,12 +921,12 @@ class KeepwisePanel extends HTMLElement {
       s.oldCls = "old";
       s.note = t("note.after_scan");
     } else if (key === "fd") {
-      s.size = v.target === INF ? t("size.per_month_short", { size: size(v.perMonth) }) : size(v.target);
-      Object.assign(s, this._delta(v.full, v.target));
+      s.size = v.target === INF ? size(v.full) : size(v.target);
+      Object.assign(s, v.target === INF ? { old: t("size.per_month", { size: size(v.perMonth) }), oldCls: "plus" } : this._delta(v.full, v.target));
       s.note = v.target === INF ? t("note.per_month", { size: size(v.perMonth) }) : t("note.about", { size: size(v.target) });
     } else {
       s.size = size(v.targetLt);
-      Object.assign(s, this._delta(v.lng, v.targetLt));
+      Object.assign(s, value === INF && v.ltPerYear ? { old: t("size.per_month", { size: size(v.ltPerYear / 12) }), oldCls: "plus" } : this._delta(v.lng, v.targetLt));
       s.note = value !== INF ? t("note.about", { size: size(v.targetLt) }) : v.ltPerYear ? t("note.lt_forever", { size: size(v.targetLt), grow: size(v.ltPerYear) }) : t("note.lt_forever_plain", { size: size(v.targetLt) });
     }
     return s;
@@ -958,6 +970,7 @@ class KeepwisePanel extends HTMLElement {
       ? `<div class="pop menu" data-keep>
           ${v?.ready ? `<button data-a="details">${esc(t("menu.details"))}</button>` : ""}
           ${v && !v.scan && !v.busy && this._d?.recorder?.sqlite !== false ? `<button data-a="scan">${esc(t("menu.scan"))}</button>` : ""}
+          ${v?.live && !v.busy ? `<button data-a="askReset">${esc(t("menu.reset"))}</button>` : ""}
           <a href="${REPO}#readme" target="_blank" rel="noopener"><span>${esc(t("menu.docs"))}</span>${EXT}<span class="sr">${esc(t("menu.new_tab"))}</span></a>
           <a href="${REPO}/issues/new/choose" target="_blank" rel="noopener"><span>${esc(t("menu.issue"))}</span>${EXT}<span class="sr">${esc(t("menu.new_tab"))}</span></a>
           <span class="ver">${esc(t("menu.version", { version: this._d?.version || "" }))}</span>
@@ -1023,13 +1036,23 @@ class KeepwisePanel extends HTMLElement {
       else if (v.fraction >= 0.02 && elapsed >= 20) left = tn("scan.left", Math.max(1, Math.ceil((elapsed * (1 - v.fraction)) / v.fraction / 60)));
       scanInfo = `<div class="scaninfo" role="status"><b>${esc(left)}</b><span>${rich(t("scan.close"))}</span></div>`;
     }
+    // Laps animate one after another: forwards when growing, backwards when shrinking back.
+    const lapF = (x, k) => Math.max(0, Math.min(1, (x ? x - 1 : 0) - k));
+    const now = v.times || 0;
+    const before = this._lastTimes || 0;
+    this._lastTimes = now;
+    const moving = [];
+    for (let k = 0; k < MAX_LAPS; k++) if (lapF(now, k) !== lapF(before, k)) moving.push(k);
+    if (now < before) moving.reverse();
+    const lapDelay = (k) => Math.max(0, moving.indexOf(k)) * LAP_MS;
     const circles = (list, r) =>
-      list.map((c) => `<circle class="seg${c.tip ? " tip0" : ""}" cx="130" cy="130" r="${r}" fill="none" stroke-width="${c.w}" stroke-linecap="round" stroke-dasharray="${c.d}" stroke-dashoffset="${c.o}" transform="rotate(-90 130 130)" style="stroke:${c.c}${c.op ? `;opacity:${c.op}` : ""}"></circle>`).join("");
+      list.map((c) => `<circle class="seg${c.lap != null ? " lapc" : ""}${c.tip ? " tip0" : ""}" cx="130" cy="130" r="${r}" fill="none" stroke-width="${c.w}" stroke-linecap="${c.lap != null ? "butt" : "round"}" stroke-dasharray="${c.d}" stroke-dashoffset="${c.o}" transform="rotate(-90 130 130)" style="stroke:${c.c}${c.op != null ? `;opacity:${c.op}` : ""}${c.lap != null ? `;transition-delay:${lapDelay(c.lap)}ms` : ""}"></circle>`).join("");
+    const lapTag = v.times ? `<g class="laptag" data-key="lt-${v.times.toFixed(1)}"><rect x="104" y="0" width="52" height="24" rx="12"></rect><text x="130" y="16.5" text-anchor="middle">${esc(t("ring.times_short", { x: v.times.toFixed(1) }))}</text></g>` : "";
     const outer = v.outer || this._ringOuter(v, () => []);
     const inner = v.inner || ring([], 90, 1);
     // While scanning, a faint highlight circles the ring so it never looks stuck.
     const spin = scanning && d.running ? `<div class="spin" aria-hidden="true"></div>` : "";
-    const ringHtml = `<div class="ringtitle"><span>${esc(t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260"><g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g><g>${circles(v.laps || [], 116)}</g></svg>${spin}
+    const ringHtml = `<div class="ringtitle"><span>${esc(t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260"><g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g><g>${circles(v.laps || [], 116)}</g>${lapTag}</svg>${spin}
       <div class="ringmid"><span class="big">${esc(big)}</span><span class="sub">${esc(sub)}</span></div></div>`;
     const storyBtn = v.ready && !v.scan ? `<button class="pill m" data-a="story"><span>${esc(t("header.story", { size: v.fileT }))}</span></button>` : "";
     const ringCol = `<div class="ringcol">${ringHtml}${scanInfo}${storyBtn}${v.tooBig ? `<span class="warnchip">${esc(t("toofull"))}</span>` : ""}</div>`;
@@ -1175,7 +1198,7 @@ class KeepwisePanel extends HTMLElement {
         return `<tr data-key="x-${esc(k)}"><td><input class="cb" type="checkbox" aria-label="${esc(t("exc.select", { name }))}" data-in="excSel" data-id="${esc(k)}" ${ui.sel[k] ? "checked" : ""}></td>
           <th scope="row">${esc(name)}</th><td><span class="chip">${esc(kind)}</span></td>
           <td data-label="${esc(t("exc.col_full"))}"><span class="vchip${df ? "" : " g"}" style="background:${df ? "var(--fdBg)" : "transparent"};color:${df ? "var(--fdCo)" : "var(--tx2)"}">${arrow}<select class="sel" data-in="excFd" data-id="${esc(k)}" data-value="${esc(e.fd)}" aria-label="${esc(t("exc.full_for", { name }))}">${opts(e.fd, false)}</select></span></td>
-          <td data-label="${esc(t("exc.col_long"))}"><select class="sel" data-in="excLt" data-id="${esc(k)}" data-value="${esc(e.lt)}" aria-label="${esc(t("exc.long_for", { name }))}" style="background-color:${dl ? "var(--ltBg)" : "transparent"};color:${dl ? "var(--ltCo)" : "var(--tx2)"}">${opts(e.lt, false)}</select></td>
+          <td data-label="${esc(t("exc.col_long"))}"><select class="sel ltsel" data-in="excLt" data-id="${esc(k)}" data-value="${esc(e.lt)}" aria-label="${esc(t("exc.long_for", { name }))}" style="background-color:${dl ? "var(--ltBg)" : "transparent"};color:${dl ? "var(--ltCo)" : "var(--tx2)"}">${opts(e.lt, false)}</select></td>
           <td style="white-space:nowrap">${esc(sz)}</td></tr>`;
       });
       table = `<div style="overflow-x:auto"><table class="t tex"><thead><tr>
@@ -1193,7 +1216,7 @@ class KeepwisePanel extends HTMLElement {
     const dr = this._draft;
     const leftN = v.items.length;
     const delN = v.del.length;
-    const head = `<div class="ttl"><span class="dot" style="background:var(--lo)"></span><h2>${esc(t("left.title"))}</h2>${this._help("left", t("left.title"))}<span class="lsum">${esc(size(v.left))}</span></div>`;
+    const head = `<div class="ttl"><span class="dot" style="background:var(--lo)"></span><h2>${esc(t("left.title"))}</h2>${this._help("left", t("left.title"))}</div>`;
     if (!ui.clean || !leftN) {
       // Small until "Clean up" is switched on at the bar above.
       const note = !leftN ? t("left.note_clean") : t("left.note_off");
@@ -1208,8 +1231,8 @@ class KeepwisePanel extends HTMLElement {
         ${row(dr.keepRecent, "keepRecent", t("left.recent_label"), t("left.keep_recent"), num(v.recentN))}
         ${row(dr.keepDash, "keepDash", t("left.dash_label"), t("left.keep_dash"), num(v.dashN))}
       </div>
-      <div class="ltotal"><span>${esc(t("left.total"))}</span><span>${esc(delN ? t("left.total_val", { count: num(delN), size: size(v.delB) }) : t("left.note_none"))}</span></div>
-      <button class="link" data-a="openList">${esc(t("left.view_all", { count: num(leftN) }))} →</button>
+      <div class="ltotal"><span>${esc(t("left.total"))}</span><span>${esc(delN ? tn("left.total_n", delN) : t("left.note_none"))}</span></div>
+      <button class="link" data-a="openList">${esc(t("left.view_pick"))} <span class="cnt">· ${esc(num(leftN))}</span> →</button>
     </section>`;
   }
 
@@ -1267,7 +1290,7 @@ class KeepwisePanel extends HTMLElement {
     return `<div class="card bar${stick ? " stick" : ""}" data-key="bar">
       <div class="grp">${backup}<span class="sep" aria-hidden="true"></span>${disk}${shrink}</div>
       ${night}
-      <div class="savecol d"><button class="btn save lg" data-a="save" ${active ? "" : "disabled"}>${esc(saveT)}</button><span class="summary" role="status">${esc(summary)}</span></div></div>`;
+      <div class="savecol d"><button class="btn save lg" data-a="save" ${active ? "" : "disabled"}>${esc(saveT)}</button><span class="summary" role="status">${esc(summary)}${active ? ` · <button class="undo" data-a="discard">${esc(t("save.discard"))}</button>` : ""}</span></div></div>`;
   }
 
   /** Whether a backup can be made first: {ok, reason}. */
@@ -1343,6 +1366,8 @@ class KeepwisePanel extends HTMLElement {
     else if (m === "add" && v.ready) inner = this._addDialog(v);
     else if (m === "story") inner = this._storyDialog(v);
     else if (m === "details" && v.ready) inner = this._detailsDialog(v);
+    else if (m === "reset" && v.ready) inner = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(t("reset.title"))}" data-keep><h2>${esc(t("reset.title"))}</h2><p style="line-height:1.5">${rich(t("reset.text"))}</p>
+      <div class="btns"><button class="btn pri lg" data-a="doReset">${esc(t("reset.do"))}</button><button class="btn lg" data-a="close" style="flex:0 1 auto">${esc(t("ask.cancel"))}</button></div></div>`;
     if (!inner) return "";
     return `<div class="overlay" data-key="overlay" data-a="overlay">${inner}</div>`;
   }
@@ -1553,6 +1578,23 @@ class KeepwisePanel extends HTMLElement {
         this._closePopups();
         ui.modal = "details";
         break;
+      case "askReset":
+        this._closePopups();
+        ui.modal = "reset";
+        break;
+      case "doReset": {
+        // Home Assistant's defaults; deliberately kept entities stay remembered.
+        const kept = dr.kept;
+        this._draft = { ...fromSettings({ raw_days: HA_RAW_DAYS, long_term_days: 0 }), kept };
+        Object.assign(ui, { modal: null, clean: false, over: {}, sel: {}, lock: false });
+        changed();
+        break;
+      }
+      case "discard":
+        this._draft = structuredClone(this._saved);
+        Object.assign(ui, { clean: false, over: {}, sel: {}, lock: false });
+        changed();
+        break;
       case "scan":
         this._scan(false);
         return;
@@ -1580,14 +1622,14 @@ class KeepwisePanel extends HTMLElement {
       case "editSet": {
         const n = Math.round(Number(ui.editN) * Number(ui.editU));
         if (n > 0 && ui.edit) {
-          dr[ui.edit] = n;
+          this._setDur(ui.edit, ui.edit === "lt" ? Math.max(7, n) : n);
           changed();
         }
         ui.edit = null;
         break;
       }
       case "editForever":
-        if (ui.edit) dr[ui.edit] = INF;
+        if (ui.edit) this._setDur(ui.edit, INF);
         changed();
         ui.edit = null;
         break;
@@ -1796,7 +1838,7 @@ class KeepwisePanel extends HTMLElement {
       e.preventDefault();
       const s = this._slider(this._view(), key);
       const i = Math.max(0, Math.min(s.stops.length - 1, s.idx + step));
-      this._draft[key] = s.stops[i];
+      this._setDur(key, s.stops[i]);
       ui.done = "";
       this._render();
     } else if (e.key === "Enter" || e.key === " ") {
@@ -1804,6 +1846,14 @@ class KeepwisePanel extends HTMLElement {
       this._openEdit(key);
       this._render();
     }
+  }
+
+  /** Set a duration; full detail and long-term pull each other along (long-term is never shorter). */
+  _setDur(key, value) {
+    const dr = this._draft;
+    dr[key] = value;
+    if (key === "fd" && dr.lt < value) dr.lt = value;
+    if (key === "lt" && dr.fd > value) dr.fd = value;
   }
 
   _openEdit(key) {
@@ -1841,7 +1891,7 @@ class KeepwisePanel extends HTMLElement {
     const s = this._slider(this._view(), g.key);
     const v = nearestStop(s.stops, pos);
     if (v !== this._draft[g.key]) {
-      this._draft[g.key] = v;
+      this._setDur(g.key, v);
       this._ui.done = "";
       this._render();
     }

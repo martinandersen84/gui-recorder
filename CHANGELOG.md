@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0
+
+- Full detail and long-term pull each other along: long-term shorter than full detail takes full detail with it.
+- "Forever" shows today's size and the growth per month, for both bars.
+- Ring: growth beyond today is drawn lap by lap, with a "3.8×" label.
+- "Discard changes" under the save button and "Reset to Home Assistant defaults" in the ⋯ menu (with confirmation, applies on save).
+- Removed entities card: as tall as the exceptions card, a short yellow glow when cleanup is switched on, entity counts only, "View and pick".
+- Exceptions: clearer bulk menus ("Set full detail", "Set long-term"), long-term highlight in its own colour.
+
 ## 0.9.0
 
 - Back up first: the backup always includes the database (with the locations and password of the automatic backup settings). Keepwise estimates whether it fits on the Home Assistant disk and says so under the switch and in the confirmation.
