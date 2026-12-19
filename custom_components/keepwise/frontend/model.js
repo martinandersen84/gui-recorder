@@ -8,8 +8,8 @@ export const UNITS = { hours: 1 / 24, days: 1, weeks: 7, months: 30, years: 365 
 export const KINDS = ["entity", "device", "area", "label"];
 
 // Stops of the history bars, in days (Infinity = forever).
-export const FULL_STOPS = [1, 3, 7, 10, 14, 30, 60, 90, 180, 365, 730, 1095, Infinity];
-export const LONG_TERM_STOPS = [30, 90, 180, 365, 730, 1095, 1825, Infinity];
+export const FULL_STOPS = [1, 3, 7, 10, 14, 30, 60, 90, 180, 365, 730, 1095, 1825, 3650, Infinity];
+export const LONG_TERM_STOPS = [7, 30, 90, 180, 365, 730, 1095, 1825, 3650, Infinity];
 
 /** Split a number of days into the largest whole unit, e.g. 730 -> {count: 2, unit: "years"}. */
 export function splitDays(days) {

@@ -31,6 +31,8 @@ _SETTINGS = vol.Schema(
         vol.Required("long_term_days"): _DAYS,
         vol.Optional("nightly", default=True): bool,
         vol.Optional("shrink", default=True): bool,
+        # Create a Home Assistant backup before a cleanup started in the panel.
+        vol.Optional("backup_first", default=True): bool,
         vol.Optional("leftover", default=dict): vol.Schema(
             {
                 vol.Optional("keep_recent", default=True): bool,

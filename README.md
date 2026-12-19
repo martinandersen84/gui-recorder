@@ -2,23 +2,27 @@
 
 **Free Up Space, Not Your Graphs**
 
-Keepwise is a Home Assistant integration that shows how long Home Assistant keeps history and statistics, how much space that takes, and how small your database could be.
+Keepwise is a Home Assistant integration that shows how long Home Assistant keeps history and statistics, how much space that takes, and how small your database could be. Then it keeps the database at that size, without losing the graphs you care about.
 
 > [!NOTE]
 > **Early version.** Everything below works, but test it on a copy or with a fresh backup first.
+
+![Keepwise in the light theme](docs/screenshots/light.png)
 
 ## What it does
 
 Keepwise is one page with one save button.
 
-- **Keep history for:** three bars, one each for full detail (every single change), long-term statistics (one value per hour) and leftover data (history of entities that no longer exist). Drag a handle to change how long data is kept, or tap it to type a value. The ring and the sizes next to the bars show right away what the database will be.
+- **How long your database keeps history:** three bars, one each for full detail (every single change), long-term statistics (one value per hour) and removed entities (history of entities that no longer exist). Drag a handle to change how long data is kept, or tap it to type a value. Stops go up to 5 and 10 years and forever. Long-term statistics are never kept shorter than full detail. The ring and the sizes next to the bars show right away what the database will be: a smaller size shows the old one struck through, a larger one shows how much is added.
 - **Exceptions:** keep single entities or devices longer or shorter than the bars.
-- **Leftover data:** switch on "Clean up" to delete it with the next save. By default it keeps entities that still had data in the last 30 days; "View all" lets you pick single ones. Data used by the Energy dashboard is never offered. Entities you deliberately keep are remembered.
+- **Removed entities:** by default Keepwise keeps entities that still had data in the last 30 days or that appear on a dashboard. "View all" lists the rest; pick single ones or change the rules. Data used by the Energy dashboard is never offered. Entities you deliberately keep are remembered.
 - **Clean up every night** (04:30): applies your settings. As soon as anything differs from Home Assistant's defaults (10 days of full detail, long-term forever, no exceptions), it is required and stays on.
 - **Shrink file:** after a cleanup, gives the freed space back to the disk (needs free space for a temporary copy).
-- **Save and clean up…** appears when something gets shorter or leftover data is included. It lists what changes, shows the age of the last backup and can create one first. If the backup fails, nothing is deleted.
-- **First scan:** the page shows the progress and some cards about where the data comes from; Home Assistant sends a notification when it is done. The ⋯ menu has the database details, "Scan again", the documentation and the version.
-- Follows Home Assistant's light and dark theme and works on phones.
+- **Save bar:** shows the expected savings and whether removed entities are cleaned up. **Back up first** (on by default) creates a Home Assistant backup before anything is deleted and shows how old the last backup is. If the backup fails, nothing is deleted. If you switch it off, the confirmation warns you.
+- **Scanning:** while Keepwise scans the database (on the first start or with "Scan again"), the page shows the progress and some cards about where the data comes from. Home Assistant sends a notification when the scan is done. The ⋯ menu has the database details, "Scan again", the documentation and the version.
+- Follows Home Assistant's light and dark theme and works on phones. Keepwise adds its own icon to the sidebar.
+
+![Keepwise in the dark theme](docs/screenshots/dark.png)
 
 The panel is in English. A German version follows.
 
@@ -35,7 +39,7 @@ Keepwise runs completely locally. It sends nothing anywhere: no telemetry, no er
 3. Search for **Keepwise**, download it and restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration** and add **Keepwise**.
 
-Keepwise then appears in the sidebar (admins only). The first calculation starts once Home Assistant has finished starting. The panel shows the current step, the percentage and the remaining time. You can close the page meanwhile: the calculation runs in Home Assistant.
+Keepwise then appears in the sidebar (admins only). The first scan starts once Home Assistant has finished starting. The panel shows the progress and the remaining time. You can close the page meanwhile: the scan runs in Home Assistant, which sends a notification when it is done.
 
 ### Manual
 
@@ -54,7 +58,7 @@ Keepwise opens the database file read-only.
 - **Preview:** full detail of each entity is scaled from the days it covers today to the days you choose; long-term values are cut by the share older than the duration you choose.
 - **Settings** are stored in Home Assistant's `.storage/keepwise.settings`.
 
-### Deleting unused data
+### Deleting data of removed entities
 
 Keepwise uses Home Assistant's own tools: `recorder.purge_entities` for raw values and the recorder's clear statistics function for long-term values. Before anything is deleted, Keepwise checks that:
 
@@ -64,7 +68,11 @@ Keepwise uses Home Assistant's own tools: `recorder.purge_entities` for raw valu
 - each entity still exists neither in the entity registry nor as a state,
 - data used by the Energy dashboard is never deleted.
 
-What was deleted is listed in a notification and in the log. If backups are set up, Keepwise checks the age of the last backup that includes the database and can create one first (`backup.create_automatic`).
+What was deleted is listed in a notification and in the log.
+
+### Backups
+
+With **Back up first** switched on, Keepwise creates a backup with Home Assistant's automatic backup settings (`backup.create_automatic`) before it deletes anything. It shows the age of the last backup that includes the database and warns when backups are not set up or leave out the database.
 
 ### Applying durations
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+- Clearer texts: "How long your database keeps history", a title and help for the database ring, a one-line tagline, and "Removed entities" instead of "Leftover data".
+- Bars: stops at 5 and 10 years; long-term statistics are never shorter than full detail and start at 7 days. A longer duration shows "+ size" instead of a struck-through size.
+- Back up first: a switch in the save bar (on by default) with the age of the last backup; the confirmation warns when it is off.
+- While scanning, only the ring (with a spinner) and the bars are shown. A notification is sent after every scan, not only the first one.
+- Design closer to Home Assistant: font sizes, card corners, clearer switches in the dark theme, a stronger save bar and button, colour accents for exceptions and removed entities, a title for the disk bar.
+- Removed entities list: the header shows what will be deleted, the rules are on the left, the search is on the right, new column order.
+- Add exception dialog: expand groups with the arrow on the left; the list no longer jumps.
+- Own sidebar icon and brand images (shown in Home Assistant 2026.3 and later).
+- README with screenshots.
+
 ## 0.6.0
 
 - New panel: one page with three history bars (drag or tap the handle), a live ring, exceptions, leftover data, nightly cleanup and shrink switches and one save button. Light and dark theme, phone layout, bundled Figtree font.

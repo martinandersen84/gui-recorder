@@ -184,7 +184,10 @@ async def _async_wait_for_recorder(hass: HomeAssistant) -> None:
         await asyncio.sleep(30)
 
 
-async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData, exact: bool = False) -> None:
+async def _async_run_analysis(
+    hass: HomeAssistant, data: KeepwiseData, exact: bool = False, notify: bool = False
+) -> None:
+    """Scan the database. Notify when done: on the first scan and for scans started in the panel."""
     data.steps = list(STEPS)
     data.step = None
     data.fraction = 0.0
@@ -222,10 +225,10 @@ async def _async_run_analysis(hass: HomeAssistant, data: KeepwiseData, exact: bo
         first = data.analysis is None
         data.analysis = result
         await data.store.async_save(result)
-        if first:
+        if first or notify:
             persistent_notification.async_create(
                 hass,
-                "Keepwise has read your database. Open Keepwise to see where the space goes.",
+                "Keepwise has finished scanning your database. Open [Keepwise](/keepwise) to see where the space goes and set it up.",
                 title="Keepwise: scan complete",
                 notification_id="keepwise_scan",
             )
@@ -439,7 +442,7 @@ def ws_analyze(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
         connection.send_error(msg["id"], "not_loaded", "Keepwise is not loaded")
         return
     if not data.running:
-        data.start(hass, _async_run_analysis(hass, data, msg["exact"]), "keepwise_analysis")
+        data.start(hass, _async_run_analysis(hass, data, msg["exact"], notify=True), "keepwise_analysis")
     connection.send_result(msg["id"], {"running": True})
 
 
@@ -524,6 +527,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(_FRONTEND_DIR), cache_headers=False)]
     )
+    # The Keepwise logo as a sidebar icon ("keepwise:logo").
+    frontend.add_extra_js_url(hass, f"{STATIC_URL}/icons.js")
     return True
 
 

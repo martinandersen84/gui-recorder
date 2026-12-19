@@ -27,7 +27,7 @@ const LIST_LIMIT = 100; // rows on the leftover page
 const ADD_LIMIT = 60; // rows in the "+ New" dialog
 const JOB_STEPS = ["backup", "delete", "cleanup", "shrink"];
 const ERRORS = ["integrations_failing", "analysis_old", "not_started", "busy", "no_backup"];
-const EXC_OPTIONS = ["g", "1", "7", "10", "30", "90", "365", "730", "1095", "inf"];
+const EXC_OPTIONS = ["g", "1", "7", "10", "30", "90", "365", "730", "1095", "1825", "3650", "inf"];
 const UNITS = [["1", "unit.days"], ["7", "unit.weeks"], ["30", "unit.months"], ["365", "unit.years"]];
 
 // ----- Small helpers -----
@@ -85,6 +85,7 @@ function fromSettings(s) {
     })),
     night: s.nightly !== false,
     shrink: s.shrink !== false,
+    backupFirst: s.backup_first !== false,
     keepRecent: lo.keep_recent !== false,
     keepDash: !!lo.keep_dashboard,
     kept: [...(lo.kept || [])],
@@ -99,6 +100,7 @@ function toSettings(d) {
     long_term_days: d.lt === INF ? 0 : d.lt,
     nightly: d.night,
     shrink: d.shrink,
+    backup_first: d.backupFirst,
     leftover: { keep_recent: d.keepRecent, keep_dashboard: d.keepDash, kept: d.kept.slice(0, 20000) },
     exceptions: d.exc.map((e) => ({ kind: e.kind, id: e.id, raw_days: raw(e.fd), long_term_days: lt(e.lt) })),
   };
@@ -214,13 +216,13 @@ function loadFonts() {
 const CSS = `
 :host{display:block;min-height:100vh}
 .root{--fd:#2F6BFF;--lt:#C93A86;--lo:#F0A22E;--ha:#18BCF2;--tx:#171C33;--tx2:#5A6179;--muted:#8E96B0;--page:#F3F5FA;--card:#FFFFFF;--hero:#FFFFFF;--dlg:#FFFFFF;--barE:#EDF0F7;
-  --swOn:#171C33;--knobOn:#FFFFFF;--swOff:#A9B0C6;--swDis:#DDE1EC;--knobDis:#FFFFFF;--bd:#E9ECF4;--chip:#EDF0F7;--inp:#F1F3F9;--ringE:#D5DAE7;--cb:#8E96B0;
+  --swOn:#171C33;--knobOn:#FFFFFF;--knobOff:#FFFFFF;--swOff:#A9B0C6;--swDis:#DDE1EC;--knobDis:#FFFFFF;--spin:#2F6BFF;--barBg:#E8EDFB;--save:#2F6BFF;--saveTx:#FFFFFF;--r:var(--ha-card-border-radius,12px);--bd:#E9ECF4;--chip:#EDF0F7;--inp:#F1F3F9;--ringE:#D5DAE7;--cb:#8E96B0;
   --fdBg:#E6EDFF;--fdCo:#1B4FD1;--ltBg:#FBE6F1;--ltCo:#A3246A;--warnBg:#FDF0DB;--warnCo:#7A4700;--pri:#171C33;--priTx:#FFFFFF;--tipBg:#171C33;--tipTx:#FFFFFF;
   --sh:0 14px 48px rgba(38,50,104,.07);--pop:0 16px 56px rgba(23,28,51,.20);--overlay:rgba(23,28,51,.42);--dark:#171C33;--darkTx:#FFFFFF;
-  container:page/inline-size;min-height:100vh;background:var(--page);color:var(--tx);font:400 15px Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  container:page/inline-size;min-height:100vh;background:var(--page);color:var(--tx);font:400 14px Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .root.dark{--fd:#5F8FFF;--lt:#E56BB0;--lo:#F6B450;--tx:#F3F5FF;--tx2:#AEB6D3;--muted:#7C86AC;--page:#0E1120;--card:linear-gradient(160deg,#242A45 0%,#1A1F35 70%);
   --hero:radial-gradient(70% 130% at 0% 0%,rgba(66,92,196,.62) 0%,rgba(66,92,196,0) 70%),radial-gradient(60% 130% at 100% 100%,rgba(150,62,130,.5) 0%,rgba(150,62,130,0) 70%),#1E2440;
-  --dlg:#2A3150;--barE:rgba(255,255,255,.10);--swOn:#F3F5FF;--knobOn:#171C33;--swOff:#59628A;--swDis:#343B5A;--knobDis:#7C86AC;--bd:#2F3654;--chip:#343C5E;--inp:#12162A;--ringE:#48517A;--cb:#7C86AC;
+  --dlg:#2A3150;--barE:rgba(255,255,255,.10);--swOn:#5F8FFF;--knobOn:#FFFFFF;--knobOff:#7C86AC;--swOff:rgba(255,255,255,.12);--swDis:rgba(255,255,255,.06);--knobDis:#4A5276;--spin:#FFFFFF;--barBg:#2C3560;--save:#5F8FFF;--saveTx:#FFFFFF;--bd:#2F3654;--chip:#343C5E;--inp:#12162A;--ringE:#48517A;--cb:#7C86AC;
   --fdBg:#2A3B74;--fdCo:#C3D4FF;--ltBg:#57294F;--ltCo:#FFC6E4;--warnBg:#453C3C;--warnCo:#FFD596;--pri:#F3F5FF;--priTx:#171C33;--tipBg:#F3F5FF;--tipTx:#171C33;
   --sh:0 14px 48px rgba(0,0,0,.22);--pop:0 20px 64px rgba(0,0,0,.5);--overlay:rgba(6,8,18,.66);--dark:#F3F5FF;--darkTx:#171C33}
 *{box-sizing:border-box}
@@ -234,32 +236,38 @@ h1,h2,p{margin:0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .main{max-width:1280px;margin:0 auto;padding:32px;display:flex;flex-direction:column;gap:24px}
 header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-h1{font-size:22px;font-weight:600;letter-spacing:-.01em;flex:1}
+h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.titles{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tagline{font-size:13px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hamb{width:44px;height:44px;margin:0 -8px 0 -10px;border:0;background:transparent;display:flex;align-items:center;justify-content:center}
-.pill{height:44px;border-radius:22px;border:0;background:var(--pri);color:var(--priTx);font-weight:500;padding:0 20px;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.pill{height:40px;border-radius:20px;font-size:14px;border:0;background:var(--pri);color:var(--priTx);font-weight:500;padding:0 20px;display:flex;align-items:center;gap:10px;white-space:nowrap}
 .pill.ic{padding-left:8px}
-.round{width:44px;height:44px;border-radius:22px;border:0;background:var(--dlg);font-weight:600;font-size:18px}
+.round{width:40px;height:40px;border-radius:20px;border:0;background:var(--dlg);font-weight:600;font-size:18px}
 .rel{position:relative}
-.pop{position:absolute;z-index:20;background:var(--dlg);border-radius:16px;box-shadow:var(--pop)}
+.pop{position:absolute;z-index:20;background:var(--dlg);border-radius:var(--r);box-shadow:var(--pop)}
 .menu{right:0;top:52px;width:240px;padding:8px;display:flex;flex-direction:column}
 .menu a,.menu button{display:block;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;font-weight:500;text-decoration:none}
 .menu a:hover,.menu button:hover{background:var(--chip)}
 .menu .ver{padding:10px 12px;font-size:13px;color:var(--tx2)}
-.card{background:var(--card);border-radius:24px;box-shadow:var(--sh);padding:28px}
-.hero{background:var(--hero);padding:32px;display:flex;flex-wrap:wrap;gap:40px;align-items:center}
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:24px}
+.hero{background:var(--hero);padding:28px;display:flex;flex-wrap:wrap;gap:40px;align-items:center}
 .ringcol{flex:none;display:flex;flex-direction:column;gap:14px;align-items:center;width:260px}
 .ring{position:relative;width:260px;height:260px}
 .ring svg{width:100%;height:100%}
 .seg{transition:stroke-dasharray 400ms,stroke 400ms,stroke-dashoffset 400ms}
 .ringmid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}
-.big{font-size:40px;font-weight:600;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+.big{font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
 .sub{font-size:13px;color:var(--tx2);max-width:150px}
 .scaninfo{display:flex;flex-direction:column;gap:4px;text-align:center;font-size:13px;line-height:1.5;color:var(--tx2)}
-.scaninfo b{font-size:15px;font-weight:500;color:var(--tx)}
+.scaninfo b{font-size:14px;font-weight:500;color:var(--tx)}
 .warnchip{background:var(--warnBg);color:var(--warnCo);border-radius:14px;padding:6px 14px;font-size:13px;font-weight:500}
 .herocol{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:22px}
 .ttl{display:flex;align-items:center;gap:8px}
-h2{font-size:18px;font-weight:600}
+h2{font-size:16px;font-weight:600}
+.ringtitle{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:600}
+.spin{transform-origin:130px 130px;animation:kwspin 2.4s linear infinite}
+@keyframes kwspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none;opacity:0}}
 .hw{position:relative;display:inline-flex}
 .q{width:24px;height:24px;border-radius:12px;border:0;background:var(--chip);color:var(--tx2);font:600 12px Figtree,system-ui,sans-serif;padding:0}
 .tip{position:absolute;z-index:30;background:var(--tipBg);color:var(--tipTx);border-radius:14px;padding:16px 18px;box-shadow:var(--pop);font-size:14px;line-height:1.5;font-weight:400;text-align:left;left:50%;transform:translateX(-50%);top:36px;width:300px}
@@ -274,7 +282,7 @@ h2{font-size:18px;font-weight:600}
 .was{opacity:.28}
 .fill-fd{background-color:var(--fd);background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.2) 0 2px,rgba(255,255,255,0) 2px 7px)}
 .fill-lt{background-color:var(--lt);background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.28) 0 2px,rgba(255,255,255,0) 2px 28px)}
-.handle{position:absolute;top:4px;height:36px;width:112px;border:0;border-radius:18px;background:#FFFFFF;color:#171C33;font-weight:500;box-shadow:0 2px 8px rgba(16,20,45,.28);padding:0;white-space:nowrap;transition:transform 120ms;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.handle{position:absolute;top:4px;height:36px;width:112px;border:0;border-radius:18px;background:#FFFFFF;color:#171C33;font-weight:500;font-size:14px;box-shadow:0 2px 8px rgba(16,20,45,.28);padding:0;white-space:nowrap;transition:transform 120ms;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .handle.drag{cursor:grabbing}
 .bubble{position:absolute;z-index:15;bottom:48px;transform:translateX(-50%);filter:drop-shadow(0 10px 18px rgba(16,20,45,.28));pointer-events:none}
 .bubble>div{border-radius:14px;padding:12px 20px;min-width:104px;display:flex;flex-direction:column;align-items:center;white-space:nowrap}
@@ -294,7 +302,8 @@ h2{font-size:18px;font-weight:600}
 .btn.pri:disabled{background:var(--chip);color:var(--tx2)}
 .size{width:104px;flex:none;min-height:44px;display:flex;flex-direction:column;align-items:flex-end;justify-content:center}
 .size .old{font-size:13px;color:var(--tx2);text-decoration:line-through}
-.size .new{font-size:18px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:64px;text-align:right;border-radius:8px}
+.size .plus{font-size:13px;color:var(--tx2);font-weight:500}
+.size .new{font-size:16px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:64px;text-align:right;border-radius:8px}
 .sk{background:var(--chip)}
 .lobox{position:absolute;left:calc(60px + (100% - 120px) * .451 - 105px);width:210px;top:0;bottom:0;border-radius:22px;overflow:hidden}
 .lobox .bg{position:absolute;inset:0;background:var(--lo);opacity:.28}
@@ -309,14 +318,15 @@ h2{font-size:18px;font-weight:600}
 .axis .pad{width:104px;flex:none}
 @container (max-width:560px){.ax{display:none}}
 .sw{width:48px;height:28px;border-radius:14px;border:0;background:var(--swOff);padding:3px;display:flex;justify-content:flex-start;flex:none}
-.sw>span{width:22px;height:22px;border-radius:11px;background:#FFFFFF;box-shadow:0 1px 3px rgba(16,20,45,.25);display:flex;align-items:center;justify-content:center;color:var(--knobOn)}
+.sw>span{width:22px;height:22px;border-radius:11px;background:var(--knobOff);box-shadow:0 1px 3px rgba(16,20,45,.25);display:flex;align-items:center;justify-content:center;color:var(--knobOn)}
 .sw.on{background:var(--swOn);justify-content:flex-end}
 .sw.on>span{background:var(--knobOn);color:var(--swOn)}
 .sw:disabled{background:var(--swDis)}
 .sw:disabled>span{background:var(--knobDis)}
 .sw.lock>span{background:var(--knobOn);color:var(--swOn)}
+.dark .sw>span{box-shadow:none}
 .story{padding:20px;display:flex;flex-wrap:wrap;gap:32px;align-items:center}
-.pic{flex:1 1 320px;min-width:0;height:280px;border-radius:16px;background:var(--inp);display:flex;align-items:center;justify-content:center}
+.pic{flex:1 1 320px;min-width:0;height:260px;border-radius:var(--r);background:var(--inp);display:flex;align-items:center;justify-content:center}
 .pic svg{width:100%;max-width:420px;height:auto}
 .storytext{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:10px;padding:8px 12px 8px 0}
 .storytext p{font-size:15px;line-height:1.5;color:var(--tx2);min-height:46px;max-width:420px}
@@ -326,7 +336,10 @@ h2{font-size:18px;font-weight:600}
 .small{font-size:13px}
 .boxes{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
 .exc{flex:2 1 640px;min-width:0;display:flex;flex-direction:column;gap:12px}
-.left{flex:1 1 300px;display:flex;flex-direction:column;gap:22px}
+.left{flex:1 1 300px;display:flex;flex-direction:column;gap:20px;background:linear-gradient(var(--lo),var(--lo)) top/100% 4px no-repeat,var(--card)}
+.exc{background:linear-gradient(90deg,var(--fd),var(--lt)) top/100% 4px no-repeat,var(--card)}
+.c-fd{color:var(--fd);font-weight:600}.c-lt{color:var(--lt);font-weight:600}
+.lsum{flex:1;text-align:right;font-size:16px;font-weight:600}
 .bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--chip);border-radius:14px;padding:10px 14px}
 .bulk .sel{background-color:var(--dlg)}
 .bulk .btn{height:34px;border-radius:17px}
@@ -339,55 +352,61 @@ h2{font-size:18px;font-weight:600}
 .chip{padding:4px 8px;border-radius:6px;background:var(--chip);font-size:13px;white-space:nowrap}
 .vchip{display:inline-flex;align-items:center;gap:2px;border-radius:10px;padding-left:10px;font-weight:600}
 .vchip .sel{background-color:transparent;padding-left:6px;color:inherit}
+.vchip .sel:focus-visible{outline:none}
+.vchip:focus-within{outline:3px solid #2F6BFF;outline-offset:3px}
 .vchip.g{padding-left:0}
 .cb{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin:0;flex:none;border-radius:6px;border:2px solid var(--cb);background:transparent center/12px 10px no-repeat;vertical-align:middle;cursor:pointer}
 .cb:checked{border-color:var(--pri);background-color:var(--pri);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.2l3 3 6-6.7'/%3E%3C/svg%3E")}
 .dark .cb:checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' fill='none' stroke='%23171C33' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.2l3 3 6-6.7'/%3E%3C/svg%3E")}
 .cb:disabled{opacity:.4;cursor:not-allowed}
-.link{align-self:flex-start;height:44px;border:0;background:transparent;font-weight:500;padding:0 8px}
+.link{align-self:flex-start;height:40px;border:0;background:transparent;font-weight:500;padding:0 8px;margin-left:-8px}
+.link:disabled{opacity:.5}
 .swrow{display:flex;align-items:center;gap:12px;font-size:15px}
 .swrow>span:nth-child(2){flex:1}
 .rules{display:flex;flex-direction:column;gap:14px}
-.bar{position:relative;z-index:10;padding:18px 28px;display:flex;align-items:center;gap:28px;flex-wrap:wrap}
+.bar{position:relative;z-index:10;padding:16px 24px;display:flex;align-items:center;gap:28px;flex-wrap:wrap;background:var(--barBg)}
 .bar.stick{position:sticky;bottom:16px}
-.dark .bar{background:#262C48}
 .opt{display:flex;align-items:center;gap:12px}
 .opt .two{display:flex;flex-direction:column;gap:2px}
 .opt .two>span:first-child{display:flex;align-items:center;gap:8px;font-weight:500}
 .lockpop{left:-12px;bottom:44px;width:320px;padding:20px;display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:1.5;border-radius:18px}
 .lockpop::after,.diskpop::after{content:"";position:absolute;left:28px;bottom:-6px;width:16px;height:16px;border-radius:3px;background:var(--dlg);transform:rotate(45deg)}
 .lockpop .btn{height:40px;border-radius:20px}
-.diskbtn{border:0;background:transparent;padding:6px 0;display:flex;flex-direction:column;gap:7px;align-items:flex-start;font-size:13px}
+.diskbtn{border:0;background:transparent;padding:2px 0;display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:13px;text-align:left}
+.diskbtn .dt{font-size:14px;font-weight:500}
 .dbar{display:flex;width:130px;height:12px;border-radius:6px;overflow:hidden;background:var(--barE)}
 .dbar.wide{width:auto;height:16px;border-radius:8px}
 .dbar .db{background:var(--dark)}
 .dbar .ot{background:var(--muted)}
-.diskpop{left:-60px;bottom:60px;width:300px;padding:22px;display:flex;flex-direction:column;gap:14px;border-radius:18px}
+.diskpop{left:0;bottom:calc(100% + 14px);width:300px;padding:22px;display:flex;flex-direction:column;gap:14px;border-radius:18px}
 .diskpop .li{display:flex;align-items:center;gap:10px}
 .diskpop .li span:nth-child(2){flex:1}
-.summary{flex:1;text-align:right;font-size:16px;font-weight:500;white-space:nowrap}
+.btn.save{background:var(--save);color:var(--saveTx);font-weight:600;box-shadow:0 6px 18px rgba(47,107,255,.35)}
+.btn.save:disabled{background:var(--chip);color:var(--tx2);box-shadow:none}
+.summary{flex:1;text-align:right;font-size:15px;font-weight:500;white-space:nowrap}
 .summary.err{color:var(--warnCo);white-space:normal}
 .busy{flex:1;display:flex;flex-direction:column;gap:10px}
 .pbar{height:12px;border-radius:6px;background:var(--barE);display:flex}
 .pbar span{border-radius:6px;background:var(--dark);transition:width 400ms}
-.notice{background:var(--warnBg);color:var(--warnCo);border-radius:20px;padding:16px 22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:15px;line-height:1.45}
+.notice{background:var(--warnBg);color:var(--warnCo);border-radius:var(--r);padding:16px 22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:15px;line-height:1.45}
 .notice span{flex:1 1 280px}
-.mbar{position:sticky;bottom:12px;z-index:12;background:var(--dlg);border-radius:24px;box-shadow:var(--pop);padding:10px 10px 10px 20px;align-items:center;gap:12px}
+.mbar{position:sticky;bottom:12px;z-index:12;background:var(--barBg);border-radius:var(--r);box-shadow:var(--pop);padding:10px 10px 10px 20px;align-items:center;gap:12px}
 .mbar span{flex:1;font-weight:500}
 .listhead{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .listhead h2{flex:1}
-.find{flex:1 1 240px;height:44px;border:0;border-radius:22px;background:var(--inp);color:var(--tx);font:400 15px Figtree,system-ui,sans-serif;padding:0 20px}
+.find{flex:0 1 320px;margin-left:auto;height:44px;border:0;border-radius:22px;background:var(--inp);color:var(--tx);font:400 15px Figtree,system-ui,sans-serif;padding:0 20px}
 .find::placeholder,.in::placeholder{color:var(--tx2)}
 .filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .filt{display:inline-flex;align-items:center;gap:12px}
+.t .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mono{font-family:ui-monospace,Menlo,monospace;font-size:13px;word-break:break-word;font-weight:400}
 .dim td,.dim th{color:var(--tx2)}
-.listbar{position:sticky;bottom:16px;background:var(--dark);color:var(--darkTx);border-radius:20px;padding:18px 24px;display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.listbar{position:sticky;bottom:16px;background:var(--dark);color:var(--darkTx);border-radius:var(--r);padding:18px 24px;display:flex;align-items:center;gap:20px;flex-wrap:wrap}
 .listbar span{flex:1;font-size:16px;font-weight:500}
 .listbar .btn{background:var(--darkTx);color:var(--dark)}
 .overlay{position:fixed;inset:0;z-index:40;background:var(--overlay);overflow-y:auto;padding:60px 16px}
-.dlg{margin:0 auto;background:var(--dlg);border-radius:24px;padding:32px;box-shadow:var(--pop);display:flex;flex-direction:column;gap:20px;max-width:560px}
-.dlg h2{font-size:20px}
+.dlg{margin:0 auto;background:var(--dlg);border-radius:calc(var(--r) + 4px);padding:28px;box-shadow:var(--pop);display:flex;flex-direction:column;gap:20px;max-width:560px}
+.dlg h2{font-size:18px}
 .asklines{display:flex;flex-direction:column}
 .askline{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--bd)}
 .askline .k{width:124px;flex:none;font-weight:600}
@@ -402,8 +421,12 @@ h2{font-size:18px;font-weight:600}
 .addq input{flex:1;min-width:0;height:60px;border:0;background:var(--inp);color:var(--tx);border-radius:16px;font:400 17px Figtree,system-ui,sans-serif;padding:0 18px}
 .addq button{width:60px;height:60px;border:0;border-radius:16px;background:var(--chip);font-size:20px}
 .addlist{max-height:440px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
-.addrow{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:12px}
-.addrow.kid{padding-left:44px}
+.addrow{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 6px;border-radius:12px}
+.addrow.kid{padding-left:48px}
+.chev{width:28px;height:28px;flex:none;border:0;border-radius:14px;background:transparent;font-size:20px;line-height:1;color:var(--tx2);display:flex;align-items:center;justify-content:center;transition:transform 150ms}
+button.chev:hover{background:var(--chip)}
+.chev.open{transform:rotate(90deg)}
+.addrow.kid .chev{display:none}
 .addrow.on{background:var(--fdBg)}
 .addrow .nm{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .addrow .nm span:first-child{font-weight:500}
@@ -425,7 +448,7 @@ h2{font-size:18px;font-weight:600}
   .m{display:flex!important}.d{display:none!important}
   .main{padding:8px 16px 16px;gap:16px}
   .logo{width:32px;height:32px}
-  .card{padding:20px;border-radius:22px}
+  .card{padding:18px}
   .hero{padding:20px}
   .ringcol{width:100%}.ring{width:208px;height:208px}
   .boxes{gap:16px}.row{position:relative}
@@ -435,7 +458,7 @@ h2{font-size:18px;font-weight:600}
   .bar,.bar.stick{position:relative;bottom:auto;gap:20px}.bar>div,.bar>span.rel{width:100%}
   .diskpop{left:0}
   .dlg{padding:20px}.askline .k{width:92px}.btns .btn{flex:1 1 100%}
-  .heroscan{display:none!important}.find{flex-basis:100%}.filt{width:100%}
+  .heroscan{display:none!important}.find{flex-basis:100%;margin-left:0}.filt{width:100%}
   .pic{height:200px;flex-basis:100%}
   .tex,.tlo{min-width:0}.tex,.tex tbody,.tlo,.tlo tbody{display:block}.tex thead,.tlo thead{display:none}
   .tex tr,.tlo tr{display:grid;border-bottom:1px solid var(--bd);padding:12px 0;align-items:center}
@@ -447,7 +470,7 @@ h2{font-size:18px;font-weight:600}
   .tex tr>*:nth-child(4)::before,.tex tr>*:nth-child(5)::before{display:block;font-size:13px;color:var(--tx2);padding:4px 0}
   .tex tr>*:nth-child(4)::before{content:attr(data-label)}.tex tr>*:nth-child(5)::before{content:attr(data-label)}
   .tlo tr{grid-template-columns:34px 1fr auto;column-gap:8px}
-  .tlo tr>*:nth-child(2){grid-column:2/4}.tlo tr>*:nth-child(3){display:none}.tlo tr>*:nth-child(4){grid-column:2}
+  .tlo tr>*:nth-child(2){grid-column:2/4}.tlo tr>*:nth-child(3){grid-column:2}.tlo tr>*:nth-child(4){display:none}
 }
 `;
 
@@ -511,6 +534,7 @@ class KeepwisePanel extends HTMLElement {
     sr.addEventListener("mouseout", (e) => this._onHover(e, false));
     this._render();
     this._load();
+    this._loadBackup();
   }
 
   // ----- Data from the server -----
@@ -590,7 +614,7 @@ class KeepwisePanel extends HTMLElement {
   }
 
   async _loadBackup() {
-    const r = { last: null, available: true, configured: true };
+    const r = { last: null, available: true, configured: true, database: true };
     try {
       const info = await this._hass.callWS({ type: "backup/info" });
       for (const b of info.backups || []) {
@@ -601,6 +625,7 @@ class KeepwisePanel extends HTMLElement {
       try {
         const config = await this._hass.callWS({ type: "backup/config/info" });
         r.configured = (config?.config?.create_backup?.agent_ids || []).length > 0;
+        r.database = config?.config?.create_backup?.include_database !== false;
       } catch (e) {
         /* older Home Assistant */
       }
@@ -655,7 +680,7 @@ class KeepwisePanel extends HTMLElement {
     const s = this._saved;
     const d = this._draft;
     if (!s || !d) return false;
-    return d.fd !== s.fd || d.lt !== s.lt || !sameExc(d.exc, s.exc) || d.night !== s.night || d.shrink !== s.shrink ||
+    return d.fd !== s.fd || d.lt !== s.lt || !sameExc(d.exc, s.exc) || d.night !== s.night || d.shrink !== s.shrink || d.backupFirst !== s.backupFirst ||
       d.keepRecent !== s.keepRecent || d.keepDash !== s.keepDash || this._ui.clean;
   }
 
@@ -672,6 +697,9 @@ class KeepwisePanel extends HTMLElement {
     v.scan = running && !job;
     v.first = !a;
     v.ready = !!a && !!dr;
+    v.live = v.ready && !v.scan; // settings can be changed (not while scanning)
+    // Long-term values never go shorter than full detail.
+    if (dr && dr.lt < dr.fd) dr.lt = dr.fd;
     v.fraction = d.fraction || 0;
 
     if (v.busy) {
@@ -737,7 +765,7 @@ class KeepwisePanel extends HTMLElement {
     const nightOn = dr.night || custom;
     const emptyBig = empty >= 1e9 || (file > 0 && empty >= 0.2 * file);
     const shrinkOnly = !changed && emptyBig && shr;
-    const settingsDirty = durs || nightOn !== sv.night || dr.shrink !== sv.shrink || dr.keepRecent !== sv.keepRecent || dr.keepDash !== sv.keepDash;
+    const settingsDirty = durs || nightOn !== sv.night || dr.shrink !== sv.shrink || dr.backupFirst !== sv.backupFirst || dr.keepRecent !== sv.keepRecent || dr.keepDash !== sv.keepDash;
     const dirty = settingsDirty || ui.clean || shrinkOnly;
     const preview = changed && size(total) !== size(data);
     const shorter =
@@ -788,7 +816,8 @@ class KeepwisePanel extends HTMLElement {
     const list = key === "fd" ? FULL_STOPS : LONG_TERM_STOPS;
     const def = key === "fd" ? HA_RAW_DAYS : INF;
     const color = key === "fd" ? "var(--fd)" : "var(--lt)";
-    const stops = stopsWith(list, was);
+    // Long-term values never go shorter than full detail.
+    const stops = stopsWith(list, was).filter((x) => key === "fd" || x >= dr.fd || x === value);
     const near = nearestStop(stops, posOf(value));
     const s = {
       key, value, was, stops, val: dur(value), pos: posOf(value), wasPos: posOf(was),
@@ -800,14 +829,15 @@ class KeepwisePanel extends HTMLElement {
     if (v.scan || !v.ready) {
       s.size = "\u00a0";
       s.old = "";
+      s.oldCls = "old";
       s.note = t("note.after_scan");
     } else if (key === "fd") {
       s.size = v.target === INF ? t("size.per_month_short", { size: size(v.perMonth) }) : size(v.target);
-      s.old = v.target !== INF && size(v.target) !== size(v.full) ? size(v.full) : "";
+      Object.assign(s, this._delta(v.full, v.target));
       s.note = v.target === INF ? t("note.per_month", { size: size(v.perMonth) }) : t("note.about", { size: size(v.target) });
     } else {
       s.size = size(v.targetLt);
-      s.old = size(v.targetLt) !== size(v.lng) ? size(v.lng) : "";
+      Object.assign(s, this._delta(v.lng, v.targetLt));
       s.note = value === INF ? t("note.lt_forever", { size: size(v.targetLt) }) : t("note.about", { size: size(v.targetLt) });
     }
     return s;
@@ -858,7 +888,7 @@ class KeepwisePanel extends HTMLElement {
       : "";
     return `<header data-key="header">
       ${this._narrow ? `<button class="hamb" data-a="hamb" aria-label="${esc(t("menu.ha"))}">${MENU_ICON}</button>` : ""}
-      ${LOGO}<h1>${esc(t("app.name"))}</h1>${storyBtn}
+      ${LOGO}<div class="titles"><h1>${esc(t("app.name"))}</h1><span class="tagline">${esc(t("app.tagline"))}</span></div>${storyBtn}
       <span class="rel"><button class="round" data-a="menu" aria-label="${esc(t("menu.more"))}" aria-expanded="${ui.menu}">⋯</button>${menu}</span>
     </header>`;
   }
@@ -880,7 +910,7 @@ class KeepwisePanel extends HTMLElement {
     const out = [];
     out.push(this._hero(v));
     if (v.scan || v.first) out.push(this._storyCard(v));
-    if (v.ready) {
+    if (v.live) {
       out.push(this._notices(v));
       out.push(`<div class="boxes" data-key="boxes">${this._exceptions(v)}${this._leftoverCard(v)}</div>`);
       out.push(this._bar(v));
@@ -891,7 +921,7 @@ class KeepwisePanel extends HTMLElement {
           v.dirty && !v.busy ? `<button class="btn pri" data-a="save">${esc(v.needAsk ? t("save.clean") : t("save.save"))}</button>` : ""
         }</div>`);
       }
-    } else if (!v.scan && !d.running) {
+    } else if (!v.ready && !d.running) {
       out.push(`<div class="card muted" data-key="wait">${esc(t("scan.starting"))}</div>`);
     }
     return out.join("");
@@ -920,7 +950,10 @@ class KeepwisePanel extends HTMLElement {
       list.map((c) => `<circle class="seg" cx="130" cy="130" r="${r}" fill="none" stroke-width="${c.w}" stroke-linecap="round" stroke-dasharray="${c.d}" stroke-dashoffset="${c.o}" transform="rotate(-90 130 130)" style="stroke:${c.c}"></circle>`).join("");
     const outer = v.outer || this._ringOuter(v, () => []);
     const inner = v.inner || ring([], 90, 1);
-    const ringHtml = `<div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260"><g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g></svg>
+    // While scanning, a faint highlight circles the ring so it never looks stuck.
+    const spin = scanning && d.running ? `<g class="spin"><circle cx="130" cy="130" r="116" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="70 659" style="stroke:url(#kwspin)"></circle></g>` : "";
+    const defs = `<defs><linearGradient id="kwspin" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--spin)" stop-opacity="0"></stop><stop offset="1" stop-color="var(--spin)" stop-opacity=".55"></stop></linearGradient></defs>`;
+    const ringHtml = `<div class="ringtitle"><span>${esc(t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260">${defs}<g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g>${spin}</svg>
       <div class="ringmid"><span class="big">${esc(big)}</span><span class="sub">${esc(sub)}</span></div></div>`;
     const storyBtn = v.ready && !v.scan ? `<button class="pill m" data-a="story"><span>${esc(t("header.story", { size: v.fileT }))}</span></button>` : "";
     const ringCol = `<div class="ringcol">${ringHtml}${scanInfo}${storyBtn}${v.tooBig ? `<span class="warnchip">${esc(t("toofull"))}</span>` : ""}</div>`;
@@ -930,7 +963,7 @@ class KeepwisePanel extends HTMLElement {
       [0, "axis.today", ""], [0.128, "axis.day", "ax"], [0.266, "axis.week", "ax"], [0.404, "axis.month", ""],
       [0.541, "axis.3months", "ax"], [0.697, "axis.year", "ax"], [0.844, "axis.3years", "ax"], [1, "axis.forever", ""],
     ].map(([p, k, c]) => `<span class="${c}" style="left:${at(p, 0)}">${esc(t(k))}</span>`).join("");
-    const col = `<div class="herocol${v.first ? " heroscan" : ""}">
+    const col = `<div class="herocol${scanning ? " heroscan" : ""}">
       <div class="ttl"><h2>${esc(t("keep.title"))}</h2>${this._help("keep", t("keep.title"))}</div>
       ${rows}
       <div class="axis"><div>${axis}</div><span class="pad d"></span></div>
@@ -939,10 +972,17 @@ class KeepwisePanel extends HTMLElement {
     return `<section class="card hero" data-key="hero">${ringCol}${col}</section>`;
   }
 
+  /** Smaller: old size struck through. Larger: what comes on top, as "+X". */
+  _delta(now, then) {
+    if (then === INF) return { old: "", oldCls: "old" };
+    if (size(then) === size(now)) return { old: "", oldCls: "old" };
+    return then < now ? { old: size(now), oldCls: "old" } : { old: `+${size(then - now)}`, oldCls: "plus" };
+  }
+
   _sliderRow(v, key) {
     const s = this._slider(v, key);
     const label = key === "fd" ? t("bar.full") : t("bar.long");
-    const ready = v.ready;
+    const ready = v.live;
     let inside = "";
     if (ready) {
       inside = `<div class="was" style="width:${at(s.wasPos, 60)};background:var(--${key})"></div><div class="fill fill-${key}" style="width:${at(s.pos, 60)}"></div>
@@ -961,7 +1001,7 @@ class KeepwisePanel extends HTMLElement {
     }
     return `<div class="row" data-key="row-${key}"><div class="rowmain"><div class="lab"><span class="dot" style="background:var(--${key})"></span><span>${esc(label)}</span></div>
       <div class="track" data-track="${key}">${inside}</div></div>
-      <div class="size"><span class="old">${esc(s.old)}</span><span class="new${v.scan || !ready ? " sk" : ""}">${esc(s.size)}</span></div></div>`;
+      <div class="size"><span class="${s.oldCls}">${esc(s.old)}</span><span class="new${!ready ? " sk" : ""}">${esc(s.size)}</span></div></div>`;
   }
 
   _leftoverRow(v) {
@@ -969,7 +1009,7 @@ class KeepwisePanel extends HTMLElement {
     let inside = "";
     let old = "";
     let now = "\u00a0";
-    if (v.ready) {
+    if (v.live) {
       const w = v.scan ? 100 : v.left > 0 ? (v.leftA / v.left) * 100 : 0;
       inside = `<div class="lobox"><div class="bg"></div><div class="lf" style="width:${w.toFixed(1)}%"></div></div>
         <button class="loswitch" role="switch" aria-checked="${ui.clean}" aria-label="${esc(t("left.switch_label"))}" data-a="clean"><span class="mini${ui.clean ? " on" : ""}"><span></span></span>${esc(t("left.switch"))}</button>`;
@@ -980,7 +1020,7 @@ class KeepwisePanel extends HTMLElement {
     }
     return `<div class="row" data-key="row-lo"><div class="rowmain"><div class="lab"><span class="dot" style="background:var(--lo)"></span><span>${esc(t("bar.left"))}</span></div>
       <div class="track">${inside}</div></div>
-      <div class="size"><span class="old">${esc(old)}</span><span class="new${v.scan || !v.ready ? " sk" : ""}">${esc(now)}</span></div></div>`;
+      <div class="size"><span class="old">${esc(old)}</span><span class="new${!v.live ? " sk" : ""}">${esc(now)}</span></div></div>`;
   }
 
   _storyCard(v) {
@@ -1037,7 +1077,7 @@ class KeepwisePanel extends HTMLElement {
         <select class="sel" data-in="bulkLt" data-value="" aria-label="${esc(t("exc.bulk_long_label"))}">${opts("", true, t("exc.bulk_long"))}</select>
         <button class="btn pri" data-a="removeSel">${esc(t("exc.remove"))}</button></div>`;
     }
-    let table = `<p class="muted" style="margin:8px 0;line-height:1.5;max-width:420px">${esc(t("exc.empty"))}</p>`;
+    let table = `<p class="muted" style="margin:8px 0;line-height:1.5;max-width:460px">${t("exc.empty", { full: `<span class="c-fd">${esc(t("exc.empty_full"))}</span>`, long: `<span class="c-lt">${esc(t("exc.empty_long"))}</span>` })}</p>`;
     if (dr.exc.length) {
       const rows = dr.exc.map((e) => {
         const k = keyOf(e);
@@ -1079,16 +1119,15 @@ class KeepwisePanel extends HTMLElement {
     const delN = v.del.length;
     const note = v.scan ? t("left.note_scan") : !leftN ? t("left.note_clean") : !delN ? t("left.note_none") : ui.clean ? t("left.note_will", { count: num(delN), total: num(leftN), size: size(v.delB) }) : t("left.note_off");
     const rule = (on, a, label, text, n) =>
-      `<div class="swrow">${this._switch(on, `data-a="${a}" aria-label="${esc(label)}"`, !ui.clean)}<span>${esc(text)}</span><span class="muted">${v.scan ? "" : esc(num(n))}</span></div>`;
+      `<div class="swrow">${this._switch(on, `data-a="${a}" aria-label="${esc(label)}"`)}<span>${esc(text)}</span><span class="muted">${esc(num(n))}</span></div>`;
     return `<section class="card left" data-key="left">
-      <div class="ttl"><h2>${esc(t("left.title"))}</h2>${this._help("left", t("left.title"))}<span style="flex:1;text-align:right;font-size:18px;font-weight:600">${v.scan ? "" : esc(size(v.left))}</span></div>
-      <div class="swrow" style="font-weight:500">${this._switch(ui.clean, `data-a="clean" aria-label="${esc(t("left.switch_label"))}"`)}<span>${esc(t("left.clean_next"))}</span></div>
-      <div class="rules" style="opacity:${ui.clean ? 1 : 0.5}"><span class="small muted">${esc(t("left.keep_if"))}</span>
+      <div class="ttl"><span class="dot" style="background:var(--lo)"></span><h2>${esc(t("left.title"))}</h2>${this._help("left", t("left.title"))}<span class="lsum">${esc(size(v.left))}</span></div>
+      <div class="rules"><span class="small muted">${esc(t("left.keep_if"))}</span>
         ${rule(dr.keepRecent, "keepRecent", t("left.recent_label"), t("left.recent"), v.recentN)}
         ${rule(dr.keepDash, "keepDash", t("left.dash_label"), t("left.dashboard"), v.dashN)}
       </div>
       <span class="muted" style="line-height:1.45">${esc(note)}</span>
-      <button class="link" style="align-self:stretch;opacity:${v.scan ? 0.5 : 1}" data-a="openList" ${v.scan || !leftN ? "disabled" : ""}>${esc(t("left.view_all", { count: v.scan ? "" : num(leftN) }))}</button>
+      <button class="link" data-a="openList" ${!leftN ? "disabled" : ""}>${esc(t("left.view_all", { count: num(leftN) }))} →</button>
     </section>`;
   }
 
@@ -1115,6 +1154,7 @@ class KeepwisePanel extends HTMLElement {
     const shrinkSub = v.scan ? t("shrink.after") : noRoom ? t("shrink.needs", { need: size(v.need), free: size(v.diskFree) }) : v.shr ? t("shrink.after") : t("shrink.keeps");
     const shrink = `<div class="opt">${this._switch(v.scan ? dr.shrink : v.shr, `data-a="shrink" aria-label="${esc(t("shrink.title"))}"`, noRoom)}
       <div class="two"><span>${esc(t("shrink.title"))} ${this._help("shrink", t("shrink.title"), true)}</span><span class="small muted" style="font-weight:${noRoom ? 500 : 400}">${esc(shrinkSub)}</span></div></div>`;
+    const backup = this._backupOpt(v);
     const total = v.diskTotal || 1;
     const dbW = `${Math.min(100, (v.file / total) * 100).toFixed(1)}%`;
     const other = Math.max(0, total - v.diskFree - v.file);
@@ -1126,7 +1166,7 @@ class KeepwisePanel extends HTMLElement {
           <span class="li"><span class="dot" style="background:var(--muted)"></span><span>${esc(t("disk.other"))}</span><b>${esc(size(other))}</b></span>
           <span class="li"><span class="dot" style="background:var(--ringE)"></span><span>${esc(t("disk.free_row"))}</span><b>${esc(size(v.diskFree))}</b></span></div>`
       : "";
-    const disk = `<span class="rel"><button class="diskbtn" data-a="disk" aria-label="${esc(t("disk.label"))}" aria-expanded="${ui.disk}"><span class="dbar"><span class="db" style="width:${dbW}"></span><span class="ot" style="width:${otW}"></span></span><span>${esc(t("disk.free", { size: size(v.diskFree) }))} ⌃</span></button>${diskPop}</span>`;
+    const disk = `<span class="rel"><button class="diskbtn" data-a="disk" aria-label="${esc(t("disk.label"))}" aria-expanded="${ui.disk}"><span class="dt">${esc(t("disk.title"))}</span><span class="dbar"><span class="db" style="width:${dbW}"></span><span class="ot" style="width:${otW}"></span></span><span>${esc(t("disk.free", { size: size(v.diskFree) }))} ⌃</span></button>${diskPop}</span>`;
     let summary = "";
     if (v.scan) summary = t("save.after_scan");
     else if (ui.done && !v.dirty) summary = `✓ ${ui.done}`;
@@ -1135,9 +1175,36 @@ class KeepwisePanel extends HTMLElement {
     else if (v.dirty) summary = t("save.not_saved");
     const active = v.dirty && !v.scan;
     const saveT = v.needAsk && !v.scan ? t("save.clean") : t("save.save");
-    return `<div class="card bar${stick ? " stick" : ""}" data-key="bar">${night}${shrink}${disk}
+    return `<div class="card bar${stick ? " stick" : ""}" data-key="bar">${night}${shrink}${backup}${disk}
       <span class="summary d" role="status">${esc(summary)}</span>
-      <button class="btn pri lg d" data-a="save" ${active ? "" : "disabled"}>${esc(saveT)}</button></div>`;
+      <button class="btn save lg d" data-a="save" ${active ? "" : "disabled"}>${esc(saveT)}</button></div>`;
+  }
+
+  /** Whether a backup can be made first: {ok, reason}. */
+  _backupState() {
+    const b = this._backup;
+    if (!b) return { ok: false, reason: t("backup.checking") };
+    if (!b.available || b.configured === false) return { ok: false, reason: t("backup.not_set_up") };
+    if (b.database === false) return { ok: false, reason: t("backup.no_database"), warn: true };
+    return { ok: true };
+  }
+
+  _backupAge() {
+    const b = this._backup;
+    if (!b?.last) return { text: t("backup.none"), old: true };
+    const days = Math.floor((Date.now() / 1000 - b.last) / DAY);
+    return { text: days < 1 ? t("backup.last_today") : tn("backup.last_days", days), old: days >= 1 };
+  }
+
+  _backupOpt(v) {
+    const dr = this._draft;
+    const st = this._backupState();
+    const age = this._backupAge();
+    const on = st.ok && dr.backupFirst;
+    const sub = !st.ok ? st.reason : `${age.old ? "⚠ " : ""}${age.text}`;
+    const strong = !st.ok ? !!st.warn : age.old && !on;
+    return `<div class="opt">${this._switch(on, `data-a="backupFirst" aria-label="${esc(t("backup.title"))}"`, !st.ok)}
+      <div class="two"><span>${esc(t("backup.title"))} ${this._help("backup", t("backup.title"), true)}</span><span class="small muted" style="font-weight:${strong ? 500 : 400}">${esc(sub)}</span></div></div>`;
   }
 
   _listView(v) {
@@ -1150,17 +1217,17 @@ class KeepwisePanel extends HTMLElement {
       const on = v.isOn(u);
       const kept = !on && !(u.entity_id in ui.over) ? t("list.kept") : "";
       return `<tr data-key="l-${esc(u.entity_id)}" class="${on ? "" : "dim"}"><td><input class="cb" type="checkbox" aria-label="${esc(t("list.delete", { id: u.entity_id }))}" data-in="over" data-id="${esc(u.entity_id)}" ${on ? "checked" : ""}></td>
-        <th scope="row" class="mono">${esc(u.entity_id)}</th><td class="small">${esc(num((u.state_rows || 0) + (u.stat_rows || 0)))}</td>
-        <td class="small">${esc(this._ago(u.last_seen, v.now) + kept)}</td><td style="text-align:right">${esc(size(u.bytes))}</td></tr>`;
+        <th scope="row" class="mono">${esc(u.entity_id)}</th><td class="small">${esc(this._ago(u.last_seen, v.now) + kept)}</td>
+        <td class="small num">${esc(num((u.state_rows || 0) + (u.stat_rows || 0)))}</td><td class="num">${esc(size(u.bytes))}</td></tr>`;
     });
     const foot = q ? t("list.found", { count: num(found.length), total: num(v.items.length) }) : t("list.showing", { shown: num(shown.length), total: num(v.items.length) });
     return `<section class="card" aria-label="${esc(t("left.title"))}" data-key="list" style="display:flex;flex-direction:column;gap:22px">
-      <div class="listhead"><button class="round" style="background:var(--chip)" data-a="goHome" aria-label="${esc(t("list.back"))}">←</button><h2>${esc(t("left.title"))}</h2><span class="small muted d">${esc(t("list.entities", { count: num(v.items.length) }))}</span><span style="font-size:18px;font-weight:600">${esc(size(v.left))}</span></div>
-      <div class="filters"><input class="find" type="search" data-in="lq" aria-label="${esc(t("list.search_label"))}" placeholder="${esc(t("list.search"))}" value="${esc(ui.lq)}">
-        <span class="muted">${esc(t("left.keep_if"))}</span>
+      <div class="listhead"><button class="round" style="background:var(--chip)" data-a="goHome" aria-label="${esc(t("list.back"))}">←</button><span class="dot" style="background:var(--lo)"></span><h2>${esc(t("left.title"))}</h2><span class="small muted d">${esc(t("list.to_delete", { count: num(v.del.length) }))}</span><span style="font-size:16px;font-weight:600">${esc(size(v.delB))}</span></div>
+      <div class="filters"><span class="muted">${esc(t("left.keep_if"))}</span>
         <span class="filt">${this._switch(dr.keepRecent, `data-a="keepRecent" aria-label="${esc(t("left.recent_label"))}"`)}${esc(t("left.recent"))}</span>
-        <span class="filt">${this._switch(dr.keepDash, `data-a="keepDash" aria-label="${esc(t("left.dash_label"))}"`)}${esc(t("left.dashboard"))}</span></div>
-      <div style="overflow-x:auto"><table class="t tlo"><thead><tr><th scope="col" style="width:5%"></th><th scope="col" style="width:53%">${esc(t("list.col_name"))}</th><th scope="col" style="width:12%">${esc(t("list.col_entries"))}</th><th scope="col" style="width:19%">${esc(t("list.col_last"))}</th><th scope="col" style="width:11%;text-align:right">${esc(t("list.col_size"))}</th></tr></thead>
+        <span class="filt">${this._switch(dr.keepDash, `data-a="keepDash" aria-label="${esc(t("left.dash_label"))}"`)}${esc(t("left.dashboard"))}</span>
+        <input class="find" type="search" data-in="lq" aria-label="${esc(t("list.search_label"))}" placeholder="${esc(t("list.search"))}" value="${esc(ui.lq)}"></div>
+      <div style="overflow-x:auto"><table class="t tlo"><thead><tr><th scope="col" style="width:5%"></th><th scope="col">${esc(t("list.col_name"))}</th><th scope="col" style="width:16%">${esc(t("list.col_last"))}</th><th scope="col" class="num" style="width:10%">${esc(t("list.col_entries"))}</th><th scope="col" class="num" style="width:10%">${esc(t("list.col_size"))}</th></tr></thead>
         <tbody>${rows.join("")}</tbody></table></div><span class="small muted">${esc(foot)}</span></section>
       <div class="listbar" data-key="listbar"><span role="status">${esc(t("list.sum", { count: num(v.del.length), size: size(v.delB) }))}</span><button class="btn lg" data-a="listDone">${esc(ui.clean ? t("list.done") : t("list.add"))}</button></div>`;
   }
@@ -1201,23 +1268,17 @@ class KeepwisePanel extends HTMLElement {
     if (v.custom) lines.push(["var(--dark)", t("ask.night"), t("ask.night_text", { time: d.nightly_at || "04:30" }), ""]);
     lines.push(["var(--dark)", t("ask.file"), v.shr ? t("ask.file_shrinks") : t("ask.file_keeps"), ""]);
     const sum = v.total === INF ? "" : v.shr ? `${size(v.file)} → ${size(v.total)}` : v.freeAll > 5e5 ? t("ask.reuse", { size: size(v.freeAll) }) : "";
-    const b = this._backup;
-    let backup = `<div class="infobox"><span class="muted">${esc(t("ask.backup_checking"))}</span></div>`;
-    let canBackup = false;
-    if (b) {
-      canBackup = b.available && b.configured !== false;
-      const age = b.last ? Math.floor((Date.now() / 1000 - b.last) / DAY) : null;
-      if (!b.available || b.configured === false) backup = this._warnBox(t("ask.backup_off"));
-      else if (age === null) backup = this._warnBox(t("ask.backup_none"));
-      else if (age >= 1) backup = this._warnBox(tn("ask.backup_old", age));
-      else backup = `<div class="infobox"><b>${esc(t("ask.backup_fresh", { date: new Date(b.last * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) }))}</b><span>${esc(t("ask.backup_text"))}</span></div>`;
-    }
+    const st = this._backupState();
+    const age = this._backupAge();
+    const withBackup = st.ok && dr.backupFirst;
+    let backup;
+    if (withBackup) backup = `<div class="infobox"><b>${esc(t("ask.backup_first"))}</b><span>${esc(age.text)}</span></div>`;
+    else backup = this._warnBox(st.ok ? t("ask.backup_skipped", { age: age.text }) : st.reason);
     return `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(t("ask.title"))}" data-keep>
-      <div style="display:flex;align-items:baseline;gap:16px"><h2 style="flex:1">${esc(t("ask.title"))}</h2><span style="font-size:16px;font-weight:500;white-space:nowrap">${esc(sum)}</span></div>
+      <div style="display:flex;align-items:baseline;gap:16px"><h2 style="flex:1">${esc(t("ask.title"))}</h2><span style="font-size:15px;font-weight:500;white-space:nowrap">${esc(sum)}</span></div>
       <div class="asklines">${lines.map(([c, k, dd, val2]) => `<div class="askline"><span class="dot" style="background:${c}"></span><span class="k">${esc(k)}</span><span class="d">${esc(dd)}</span><span class="v">${esc(val2)}</span></div>`).join("")}</div>
       ${backup}
-      ${canBackup ? `<button class="btn pri lg" data-a="runBackup">${esc(t("ask.run_backup"))}</button>` : ""}
-      <div class="btns"><button class="btn lg" data-a="runNow">${esc(t("ask.run_now"))}</button><button class="btn lg" data-a="close">${esc(t("ask.cancel"))}</button></div></div>`;
+      <div class="btns"><button class="btn save lg" data-a="${withBackup ? "runBackup" : "runNow"}">${esc(withBackup ? t("ask.run_backup") : t("ask.run_now"))}</button><button class="btn lg" data-a="close" style="flex:0 1 auto">${esc(t("ask.cancel"))}</button></div></div>`;
   }
 
   _warnBox(title) {
@@ -1264,9 +1325,14 @@ class KeepwisePanel extends HTMLElement {
       const on = dis || !!ui.pick[k];
       const sub = c.kind === "device" ? tn("add.entities", c.kids.length) : have.has(k) ? `${c.id}${t("add.already")}` : c.id;
       const kind = c.kind === "device" ? t("kind.device") : t("kind.entity");
-      rows.push(`<div class="addrow${kid ? " kid" : ""}${on && !dis ? " on" : ""}" data-key="a-${esc(k)}"><input class="cb" type="checkbox" aria-label="${esc(c.name)}" data-in="pick" data-id="${esc(k)}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}>
+      // Keys must be unique: an entity can show up on its own and under its device.
+      const rowKey = kid ? `ak-${parent.id}-${k}` : `a-${k}`;
+      const open = c.kind === "device" && ui.open[c.id];
+      const chev = c.kind === "device"
+        ? `<button class="chev${open ? " open" : ""}" data-a="openDev" data-id="${esc(c.id)}" aria-expanded="${!!open}" aria-label="${esc(open ? t("add.hide") : t("add.show"))}">›</button>`
+        : `<span class="chev"></span>`;
+      rows.push(`<div class="addrow${kid ? " kid" : ""}${on && !dis ? " on" : ""}" data-key="${esc(rowKey)}">${chev}<input class="cb" type="checkbox" aria-label="${esc(c.name)}" data-in="pick" data-id="${esc(k)}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}>
         <span class="nm"><span>${esc(c.name)}</span><span>${esc(sub)}</span></span>
-        ${c.kind === "device" ? `<button class="btn" data-a="openDev" data-id="${esc(c.id)}">${esc(ui.open[c.id] ? t("add.hide") : t("add.show"))}</button>` : ""}
         <span class="sz d">${esc(size(c.bytes))}</span><span class="chip">${esc(kind)}</span></div>`);
       if (c.kind === "device" && ui.open[c.id]) {
         for (const kidId of c.kids) {
@@ -1474,6 +1540,10 @@ class KeepwisePanel extends HTMLElement {
         break;
       case "shrink":
         dr.shrink = !dr.shrink;
+        changed();
+        break;
+      case "backupFirst":
+        dr.backupFirst = !dr.backupFirst;
         changed();
         break;
       case "removeSel":

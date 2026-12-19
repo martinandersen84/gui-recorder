@@ -3,7 +3,7 @@
 DOMAIN = "keepwise"
 
 PANEL_URL_PATH = "keepwise"
-PANEL_ICON = "mdi:database-clock"
+PANEL_ICON = "keepwise:logo"  # from frontend/icons.js
 PANEL_ELEMENT = "keepwise-panel"
 STATIC_URL = "/keepwise_static"
 
