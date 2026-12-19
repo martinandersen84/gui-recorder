@@ -1,0 +1,26 @@
+{
+  "domain": "keepwise",
+  "name": "Keepwise",
+  "after_dependencies": [
+    "backup",
+    "energy"
+  ],
+  "codeowners": [
+    "@mooonbooot"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "recorder",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/mooonbooot/keepwise-home-assistant",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/mooonbooot/keepwise-home-assistant/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.11.0"
+}
