@@ -283,6 +283,31 @@ def _is_custom(settings: dict) -> bool:
     return settings["raw_days"] != 10 or settings["long_term_days"] != 0 or bool(settings.get("exceptions"))
 
 
+async def _async_backup_with_database(hass: HomeAssistant) -> None:
+    """Create a backup before a cleanup: always with the database.
+
+    Uses the locations, password, apps and folders of the automatic backup
+    settings, but never leaves out the database, which is what gets cleaned up.
+    """
+    from homeassistant.components.backup import async_get_manager  # noqa: PLC0415
+
+    manager = async_get_manager(hass)
+    cfg = manager.config.data.create_backup
+    agent_ids = list(cfg.agent_ids)
+    if not agent_ids:
+        raise RuntimeError("no_backup_location")
+    await manager.async_create_backup(
+        agent_ids=agent_ids,
+        include_addons=cfg.include_addons,
+        include_all_addons=cfg.include_all_addons,
+        include_database=True,
+        include_folders=cfg.include_folders,
+        include_homeassistant=True,
+        name="Keepwise: before cleanup",
+        password=cfg.password,
+    )
+
+
 async def _async_apply_job(
     hass: HomeAssistant,
     data: KeepwiseData,
@@ -315,7 +340,7 @@ async def _async_apply_job(
         if backup:
             data.step = "backup"
             try:
-                await hass.services.async_call("backup", "create_automatic", blocking=True)
+                await _async_backup_with_database(hass)
             except Exception as err:
                 raise RuntimeError(f"backup_failed:{err}") from err
         if leftover_ids:

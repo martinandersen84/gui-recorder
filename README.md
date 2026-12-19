@@ -17,8 +17,8 @@ Keepwise is one page with one save button.
 - **Exceptions:** keep single entities or devices longer or shorter than the bars.
 - **Removed entities:** switch on "Clean up" on the third bar and the card below opens: clean up all removed entities, or keep those that still had data in the last 30 days or appear on a dashboard. The total shows what goes. "View all" lists every entity to pick single ones. Data used by the Energy dashboard is never offered. Entities you deliberately keep are remembered.
 - **Clean up every night** (04:30): applies your settings. As soon as anything differs from Home Assistant's defaults (10 days of full detail, long-term forever, no exceptions), it is required and stays on.
-- **Shrink file:** after a cleanup, gives the freed space back to the disk (needs free space for a temporary copy).
-- **Save bar:** shows the expected savings. The disk bar shows how much space is free and, with "Shrink file" on, how much the shrink needs. **Back up first** (on by default) creates a Home Assistant backup before anything is deleted and shows how old the last backup is. If the backup fails, nothing is deleted. If you switch it off, the confirmation warns you.
+- **Save bar,** in the order things happen: **Back up first** (on by default) creates a Home Assistant backup with the database before anything is deleted. The **Home Assistant disk** bar shows the space the backup and the shrink need (hover for details). **Shrink file** gives freed space back to the disk. **Clean up every night** keeps it that way. Under the save button you see the expected size.
+- **Before anything is deleted,** a window lists what changes. You confirm with a checkbox that deleted data can only be brought back from a backup. If the backup fails, nothing is deleted.
 - **Scanning:** while Keepwise scans the database (on the first start or with "Scan again"), the page shows the progress and some cards about where the data comes from. Home Assistant sends a notification when the scan is done. The ⋯ menu has the database details, "Scan again", the documentation and the version.
 - Follows Home Assistant's light and dark theme and works on phones. Keepwise adds its own icon to the sidebar.
 
@@ -49,6 +49,16 @@ Shrinking writes a temporary copy of the cleaned-up database, so it needs about 
 1. Lower **Full detail statistics** for now, switch on **Clean up** for removed entities and add exceptions for the data you definitely want to keep. Data that gets deleted is gone, so set the exceptions first.
 2. Save and clean up with **Shrink file** on. The database is now small enough to shrink.
 3. Afterwards you can set **Full detail statistics** higher again. From then on the database grows back slowly to the new size, and the nightly cleanup keeps it there.
+
+### Not enough space for a backup
+
+If **Back up first** says "Too little room for a backup":
+
+1. **Best:** add a network storage (NAS) as a backup location: **Settings → System → Storage → Add network storage**, usage **Backup**, then select it in **Settings → System → Backups**. Home Assistant then writes the backup there.
+2. Or free space on the Home Assistant disk first, for example by deleting old backups that are stored locally.
+3. If you have a backup another way (for example a snapshot of the whole machine), you can switch off **Back up first**. Keepwise then asks you to confirm that deleted data cannot be brought back.
+
+Your regular automatic backups most likely fail for the same reason, so it is worth fixing either way.
 
 ## Privacy
 
@@ -96,7 +106,9 @@ What was deleted is listed in a notification and in the log.
 
 ### Backups
 
-With **Back up first** switched on, Keepwise creates a backup with Home Assistant's automatic backup settings (`backup.create_automatic`) before it deletes anything. It shows the age of the last backup that includes the database and warns when backups are not set up or leave out the database.
+With **Back up first** switched on, Keepwise creates a backup before it deletes anything, **always including the database**. It uses the locations, password, apps and folders of your automatic backup settings (Settings → System → Backups), so backups have to be set up there. It shows the age of the last backup that includes the database.
+
+Home Assistant writes a backup to its own disk first, even when it goes to a cloud location, and compresses it. Keepwise estimates the backup at about 40 % of the database file and warns when that does not fit.
 
 ### Applying durations
 

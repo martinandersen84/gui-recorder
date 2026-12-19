@@ -255,6 +255,8 @@ h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .hamb{width:44px;height:44px;margin:0 -8px 0 -10px;border:0;background:transparent;display:flex;align-items:center;justify-content:center}
 .pill{height:40px;border-radius:20px;font-size:14px;border:0;background:var(--pill);color:var(--pillTx);font-weight:500;padding:0 20px;display:flex;align-items:center;gap:10px;white-space:nowrap}
 .pill.ic{padding-left:8px}
+.pill>span,.btn>span.tx{position:relative;top:1px}
+.btn,.handle{padding-top:1px}
 .round{width:40px;height:40px;border-radius:20px;border:0;background:var(--dlg);font-weight:600;font-size:18px;display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1}
 .round svg{display:block}
 .rel{position:relative}
@@ -265,27 +267,29 @@ h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .menu .ext{opacity:.6;flex:none}
 .menu .ver{padding:10px 12px;font-size:13px;color:var(--tx2)}
 .card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:24px}
-.hero{background:var(--hero);padding:28px;display:flex;flex-wrap:wrap;gap:40px;align-items:center}
+.hero{background:var(--hero);padding:28px;display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
 .ringcol{flex:none;display:flex;flex-direction:column;gap:14px;align-items:center;width:260px}
 .ring{position:relative;width:260px;height:260px}
 .ring svg{width:100%;height:100%}
-.seg{transition:stroke-dasharray 400ms,stroke 400ms,stroke-dashoffset 400ms}
+.seg{transition:stroke-dasharray 400ms,stroke 400ms,stroke-dashoffset 400ms,opacity 400ms}
+.tip0{filter:drop-shadow(0 0 3px rgba(10,14,40,.55))}
 .ringmid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}
 .big{font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
 .sub{font-size:13px;color:var(--tx2);max-width:150px}
 .scaninfo{display:flex;flex-direction:column;gap:4px;text-align:center;font-size:13px;line-height:1.5;color:var(--tx2)}
 .scaninfo b{font-size:14px;font-weight:500;color:var(--tx)}
 .warnchip{background:var(--warnBg);color:var(--warnCo);border-radius:14px;padding:6px 14px;font-size:13px;font-weight:500}
-.herocol{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:22px}
+.herocol{flex:1 1 380px;min-width:0;display:flex;flex-direction:column;gap:22px;align-self:flex-start}
+.herocol .ttl{height:24px}.herocol .ttl h2{font-weight:500}
 .ttl{display:flex;align-items:center;gap:8px}
 h2{font-size:16px;font-weight:600}
-.ringtitle{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:600}
+.ringtitle{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;height:24px;align-self:flex-start}
 .spin{position:absolute;inset:0;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,transparent 0deg,var(--spin) 45deg,transparent 90deg,transparent 360deg);opacity:.42;-webkit-mask:radial-gradient(closest-side,transparent 83.6%,#000 84.4%,#000 93.8%,transparent 94.6%);mask:radial-gradient(closest-side,transparent 83.6%,#000 84.4%,#000 93.8%,transparent 94.6%);animation:kwspin 2.6s linear infinite}
 @keyframes kwspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none;opacity:0}}
 .hw{position:relative;display:inline-flex}
 .q{width:24px;height:24px;border-radius:12px;border:0;background:var(--chip);color:var(--tx2);font:600 12px Figtree,system-ui,sans-serif;padding:0}
-.tip{position:absolute;z-index:30;background:var(--tipBg);color:var(--tipTx);border-radius:14px;padding:16px 18px;box-shadow:var(--pop);font-size:14px;line-height:1.5;font-weight:400;text-align:left;left:50%;transform:translateX(-50%);top:36px;width:300px}
+.tip{white-space:normal;position:absolute;z-index:30;background:var(--tipBg);color:var(--tipTx);border-radius:14px;padding:16px 18px;box-shadow:var(--pop);font-size:14px;line-height:1.5;font-weight:400;text-align:left;left:50%;transform:translateX(-50%);top:36px;width:300px}
 .tip::before{content:"";position:absolute;left:50%;top:-6px;width:16px;height:16px;margin-left:-8px;border-radius:3px;background:var(--tipBg);transform:rotate(45deg)}
 .tip.up{top:auto;bottom:36px}.tip.up::before{top:auto;bottom:-6px}
 .row{display:flex;align-items:flex-end;gap:24px}
@@ -294,13 +298,14 @@ h2{font-size:16px;font-weight:600}
 .dot{width:12px;height:12px;border-radius:6px;flex:none}
 .track{position:relative;height:44px;border-radius:22px;background:var(--barE)}
 .was,.fill{position:absolute;left:0;top:0;bottom:0;border-radius:22px}
-.fill{transition:width 180ms cubic-bezier(.2,.8,.2,1)}
+.fill{transition:width 260ms cubic-bezier(.22,1,.36,1)}
 .was{opacity:.28}
 .fill-fd{background-color:var(--fd);background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.2) 0 2px,rgba(255,255,255,0) 2px 7px)}
 .fill-lt{background-color:var(--lt);background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.28) 0 2px,rgba(255,255,255,0) 2px 28px)}
-.handle{position:absolute;top:4px;height:36px;width:112px;border:0;border-radius:18px;background:#FFFFFF;color:#171C33;font-weight:500;font-size:14px;box-shadow:0 2px 8px rgba(16,20,45,.28);padding:0;white-space:nowrap;transition:left 180ms cubic-bezier(.2,.8,.2,1),transform 120ms,box-shadow 150ms;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.handle{position:absolute;top:4px;height:36px;width:112px;border:0;border-radius:18px;background:#FFFFFF;color:#171C33;font-weight:500;font-size:14px;box-shadow:0 2px 8px rgba(16,20,45,.28);padding:0;white-space:nowrap;transition:left 260ms cubic-bezier(.22,1,.36,1),transform 160ms,box-shadow 150ms;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .handle.drag{cursor:grabbing}
-.bubble{position:absolute;z-index:15;bottom:48px;transform:translateX(-50%);transition:left 180ms cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 10px 18px rgba(16,20,45,.28));pointer-events:none}
+.handle .ar{color:#B4BACB}
+.bubble{position:absolute;z-index:15;bottom:48px;transform:translateX(-50%);transition:left 260ms cubic-bezier(.22,1,.36,1);filter:drop-shadow(0 10px 18px rgba(16,20,45,.28));pointer-events:none}
 .bubble>div{border-radius:14px;min-width:132px;display:flex;flex-direction:column;align-items:stretch;white-space:nowrap;background:#FFFFFF;color:#171C33;overflow:hidden;text-align:center}
 .bubble .hd{display:flex;flex-direction:column;padding:7px 20px 6px}
 .bubble .bd{display:flex;flex-direction:column;padding:8px 20px 12px}
@@ -321,7 +326,7 @@ h2{font-size:16px;font-weight:600}
 .size{width:104px;flex:none;min-height:44px;display:flex;flex-direction:column;align-items:flex-end;justify-content:center}
 .size .old{font-size:13px;color:var(--tx2);text-decoration:line-through}
 .size .plus{font-size:13px;color:var(--tx2);font-weight:500}
-.size .new{font-size:16px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:64px;text-align:right;border-radius:8px}
+.size .new{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:64px;text-align:right;border-radius:8px}
 .sk{background:var(--chip)}
 .lobox{position:absolute;left:calc(60px + (100% - 120px) * .451 - 105px);width:210px;top:0;bottom:0;border-radius:22px;overflow:hidden}
 .lobox .bg{position:absolute;inset:0;background:var(--lo);opacity:.28}
@@ -389,7 +394,7 @@ h2{font-size:16px;font-weight:600}
 .ltotal{display:flex;align-items:baseline;gap:12px;border-top:1px solid var(--bd);padding-top:14px;font-weight:600}
 .ltotal span:first-child{flex:1}
 .left.on{box-shadow:var(--sh),0 0 0 2px var(--lo) inset}
-.bar{position:relative;z-index:10;padding:16px 24px;display:flex;align-items:center;gap:24px;flex-wrap:wrap;background:var(--barBg)}
+.bar{position:relative;z-index:10;padding:16px 24px;display:flex;align-items:center;gap:40px;flex-wrap:wrap;background:var(--barBg)}
 .bar.stick{position:sticky;bottom:16px}
 .opt{display:flex;align-items:center;gap:12px}
 .opt .two{display:flex;flex-direction:column;gap:2px}
@@ -399,7 +404,7 @@ h2{font-size:16px;font-weight:600}
 .lockpop::after,.diskpop::after{content:"";position:absolute;left:28px;bottom:-6px;width:16px;height:16px;border-radius:3px;background:var(--dlg);transform:rotate(45deg)}
 .diskpop::after{background:var(--tipBg)}
 .lockpop .btn{height:40px;border-radius:20px}
-.diskbtn{border:0;background:transparent;padding:2px 0;display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:13px;text-align:left;width:130px}
+.diskbtn{border:0;background:transparent;padding:2px 0;display:flex;flex-direction:column;gap:8px;align-items:flex-start;font-size:13px;text-align:left;width:130px}
 .diskbtn .df{align-self:stretch;text-align:right;color:var(--tx2)}
 .diskbtn .df.short{color:var(--warnCo);font-weight:500}
 .dbar .nd{background:repeating-linear-gradient(135deg,var(--tx2) 0 3px,transparent 3px 6px)}
@@ -416,7 +421,13 @@ h2{font-size:16px;font-weight:600}
 .diskpop .li span:nth-child(2){flex:1}
 .btn.save{background:var(--save);color:var(--saveTx);font-weight:700;box-shadow:0 6px 18px var(--saveSh);padding:0 28px}
 .btn.save:disabled{background:var(--chip);color:var(--tx2);box-shadow:none}
-.summary{flex:1 1 0;min-width:0;text-align:right;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.summary{font-size:13px;font-weight:500;color:var(--tx2);white-space:nowrap;text-align:center;min-height:18px}
+.savecol{margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:6px}
+.grp{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.grp .sep{width:1px;height:36px;background:var(--bd)}
+.warnsub{color:var(--warnCo);font-weight:500}
+.dbar .bk{background:repeating-linear-gradient(135deg,#6C97FF 0 3px,transparent 3px 6px)}
+.dbar .bk.short{background:repeating-linear-gradient(135deg,#E5484D 0 3px,transparent 3px 6px)}
 .summary.err{color:var(--warnCo);white-space:normal}
 .busy{flex:1;display:flex;flex-direction:column;gap:10px}
 .pbar{height:12px;border-radius:6px;background:var(--barE);display:flex}
@@ -445,6 +456,8 @@ h2{font-size:16px;font-weight:600}
 .askline .k{width:124px;flex:none;font-weight:600}
 .askline .d{flex:1;color:var(--tx2)}
 .askline .v{font-weight:600;white-space:nowrap}
+.ack{display:flex;align-items:flex-start;gap:12px;line-height:1.45;cursor:pointer}
+.ack .cb{margin-top:1px}
 .warnbox{background:var(--warnBg);border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;gap:4px;line-height:1.5}
 .infobox{background:var(--inp);border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;gap:4px;line-height:1.5}
 .btns{display:flex;gap:12px;flex-wrap:wrap}
@@ -657,8 +670,10 @@ class KeepwisePanel extends HTMLElement {
       }
       try {
         const config = await this._hass.callWS({ type: "backup/config/info" });
-        r.configured = (config?.config?.create_backup?.agent_ids || []).length > 0;
-        r.database = config?.config?.create_backup?.include_database !== false;
+        const ids = config?.config?.create_backup?.agent_ids || [];
+        r.configured = ids.length > 0;
+        // A backup is always written to the Home Assistant disk first; it stays there for local locations.
+        r.local = ids.some((id) => id.endsWith(".local"));
       } catch (e) {
         /* older Home Assistant */
       }
@@ -795,7 +810,15 @@ class KeepwisePanel extends HTMLElement {
     const total = target === INF ? INF : target + targetLt + leftA;
     const changed = durs || wipe;
     const need = total === INF ? data : Math.min(total, data);
-    const fits = need <= v.diskFree;
+    // Backup first: compressed, roughly 40 % of the file (an estimate). It needs room first; a shrink
+    // afterwards has to fit next to it if it stays on this disk.
+    const bk = this._backup;
+    const bkOn = !!dr.backupFirst && !!bk && bk.available && bk.configured !== false;
+    const bkNeed = bkOn ? file * 0.4 : 0;
+    const bkFits = !bkOn || bkNeed <= v.diskFree;
+    const freeAfterBk = Math.max(0, v.diskFree - (bkOn && bk.local ? bkNeed : 0));
+    const fits = need <= freeAfterBk;
+    Object.assign(v, { bkOn, bkNeed, bkFits, freeAfterBk });
     const shr = dr.shrink && fits;
     const custom = dr.fd !== HA_RAW_DAYS || dr.lt !== INF || dr.exc.length > 0;
     const nightOn = dr.night || custom;
@@ -825,10 +848,28 @@ class KeepwisePanel extends HTMLElement {
       ? ring(grow ? parts(full, lng, left, 0) : parts(target, targetLt, leftA, 0), 90, Math.min(1, grow ? file / fin : fin / file))
       : ring([], 90, 1);
     v.outerOp = show ? 0.3 : 1;
+    // Growing: a full circle is today's size; what comes on top runs on as extra laps.
+    const C1 = 2 * Math.PI * 116;
+    const noLap = { c: "none", w: 0, d: "0 999", o: 0 };
+    v.laps = [noLap, noLap];
+    v.times = 0;
+    if (show && grow && total !== INF) {
+      v.outer = ring(parts(full, lng, left, empty), 116, 1);
+      v.inner = ring([], 90, 1);
+      v.outerOp = 0.35;
+      const extra = fin / file - 1;
+      const whole = Math.floor(extra);
+      const rest = Math.max(0.02, extra - whole);
+      v.laps = [
+        whole >= 1 ? { c: "var(--fd)", w: 14, d: `${C1.toFixed(1)} 0`, o: 0, op: 0.55 } : noLap,
+        { c: "var(--fd)", w: 14, d: `${(C1 * rest).toFixed(1)} ${(C1 * (1 - rest)).toFixed(1)}`, o: 0, tip: true },
+      ];
+      v.times = fin / file;
+    }
     const months = Math.max(1, Math.round((dr.fd === INF ? 0 : dr.fd - sv.fd) / 30));
     let sub = empty >= 5e7 ? t("ring.empty", { size: size(empty) }) : t("ring.today");
     if (preview) {
-      sub = total === INF ? t("ring.per_month", { size: size(perMonth) }) : grow ? tn("ring.in_months", months) : shr ? t("ring.instead", { size: size(file) }) : t("ring.file_stays", { size: size(file) });
+      sub = total === INF ? t("ring.per_month", { size: size(perMonth) }) : grow ? `${tn("ring.in_months", months)} · ${t("ring.times", { x: (fin / file).toFixed(1) })}` : shr ? t("ring.instead", { size: size(file) }) : t("ring.file_stays", { size: size(file) });
     }
     v.big = preview ? (total === INF ? t("ring.no_limit") : size(total)) : size(file);
     v.sub = sub;
@@ -983,12 +1024,12 @@ class KeepwisePanel extends HTMLElement {
       scanInfo = `<div class="scaninfo" role="status"><b>${esc(left)}</b><span>${rich(t("scan.close"))}</span></div>`;
     }
     const circles = (list, r) =>
-      list.map((c) => `<circle class="seg" cx="130" cy="130" r="${r}" fill="none" stroke-width="${c.w}" stroke-linecap="round" stroke-dasharray="${c.d}" stroke-dashoffset="${c.o}" transform="rotate(-90 130 130)" style="stroke:${c.c}"></circle>`).join("");
+      list.map((c) => `<circle class="seg${c.tip ? " tip0" : ""}" cx="130" cy="130" r="${r}" fill="none" stroke-width="${c.w}" stroke-linecap="round" stroke-dasharray="${c.d}" stroke-dashoffset="${c.o}" transform="rotate(-90 130 130)" style="stroke:${c.c}${c.op ? `;opacity:${c.op}` : ""}"></circle>`).join("");
     const outer = v.outer || this._ringOuter(v, () => []);
     const inner = v.inner || ring([], 90, 1);
     // While scanning, a faint highlight circles the ring so it never looks stuck.
     const spin = scanning && d.running ? `<div class="spin" aria-hidden="true"></div>` : "";
-    const ringHtml = `<div class="ringtitle"><span>${esc(t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260"><g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g></svg>${spin}
+    const ringHtml = `<div class="ringtitle"><span>${esc(t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260"><g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g><g>${circles(v.laps || [], 116)}</g></svg>${spin}
       <div class="ringmid"><span class="big">${esc(big)}</span><span class="sub">${esc(sub)}</span></div></div>`;
     const storyBtn = v.ready && !v.scan ? `<button class="pill m" data-a="story"><span>${esc(t("header.story", { size: v.fileT }))}</span></button>` : "";
     const ringCol = `<div class="ringcol">${ringHtml}${scanInfo}${storyBtn}${v.tooBig ? `<span class="warnchip">${esc(t("toofull"))}</span>` : ""}</div>`;
@@ -1021,7 +1062,7 @@ class KeepwisePanel extends HTMLElement {
     let inside = "";
     if (ready) {
       inside = `<div class="was" style="width:${at(s.wasPos, 60)};background:var(--${key})"></div><div class="fill fill-${key}" style="width:${at(s.pos, 60)}"></div>
-        <button class="handle${s.drag ? " drag" : ""}" data-key="h-${key}" role="slider" data-slider="${key}" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="${s.max}" aria-valuenow="${s.idx}" aria-valuetext="${esc(s.val)}" style="left:${at(s.pos, -56)};transform:scale(${s.drag ? 1.06 : 1})">‹&nbsp; ${esc(s.val)} &nbsp;›</button>`;
+        <button class="handle${s.drag ? " drag" : ""}" data-key="h-${key}" role="slider" data-slider="${key}" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="${s.max}" aria-valuenow="${s.idx}" aria-valuetext="${esc(s.val)}" style="left:${at(s.pos, -56)};transform:scale(${s.drag ? 1.06 : 1})"><span class="ar">‹</span>&nbsp; ${esc(s.val)} &nbsp;<span class="ar">›</span></button>`;
       if (s.drag) {
         inside += `<div class="bubble" role="tooltip" style="left:${at(s.pos, 0)}"><div>${s.tags.length ? `<span class="hd" style="background:${s.tbg};color:${s.tco}">${s.tags.map((g) => `<span class="tg">${esc(g)}</span>`).join("")}</span>` : ""}<span class="bd"><span class="bv">${esc(s.val)}</span><span class="bn">${esc(s.note)}</span></span></div><svg aria-hidden="true" width="36" height="15" viewBox="0 0 28 12"><path d="M0 0h28c-5 0-7 3-9 6l-2.5 4c-1.3 2-3.7 2-5 0L9 6C7 3 5 0 0 0z" style="fill:#FFFFFF"></path></svg></div>`;
       }
@@ -1112,7 +1153,7 @@ class KeepwisePanel extends HTMLElement {
         <select class="sel" data-in="bulkLt" data-value="" aria-label="${esc(t("exc.bulk_long_label"))}">${opts("", true, t("exc.bulk_long"))}</select>
         <button class="btn pri" data-a="removeSel">${esc(t("exc.remove"))}</button></div>`;
     }
-    let table = `<p class="muted" style="margin:8px 0;line-height:1.5;max-width:460px">${t("exc.empty", { full: `<span class="c-fd">${esc(t("exc.empty_full"))}</span>`, long: `<span class="c-lt">${esc(t("exc.empty_long"))}</span>` })}</p>`;
+    let table = `<p class="muted" style="margin:8px 0;line-height:1.5">${t("exc.empty", { full: `<span class="c-fd">${esc(t("exc.empty_full"))}</span>`, long: `<span class="c-lt">${esc(t("exc.empty_long"))}</span>` })}</p>`;
     if (dr.exc.length) {
       const rows = dr.exc.map((e) => {
         const k = keyOf(e);
@@ -1192,27 +1233,29 @@ class KeepwisePanel extends HTMLElement {
     const night = `<div class="opt"><span class="rel" style="flex:none;display:flex">${this._switch(v.nightOn, `data-a="night" aria-label="${esc(t("night.title"))}"`, false, v.custom ? " lock" : "", v.custom ? LOCK : "")}${lockPop}</span>
       <div class="two"><span>${esc(t("night.title"))} ${this._help("night", t("night.title"), true)}</span><span class="small" style="color:${v.custom ? "var(--tx)" : "var(--tx2)"};font-weight:${v.custom ? 500 : 400}">${esc(nightSub)}</span></div></div>`;
     const noRoom = !v.scan && !v.fits;
-    const shrinkSub = v.scan ? t("shrink.after") : noRoom ? t("shrink.needs", { need: size(v.need) }) : v.shr ? t("shrink.after") : t("shrink.keeps");
+    const warnSub = (text) => `<span class="small warnsub">${esc(text)}</span>`;
+    const shrinkSub = v.scan ? `<span class="small muted">${esc(t("shrink.after"))}</span>`
+      : noRoom ? warnSub(t("shrink.no_room"))
+      : `<span class="small muted">${esc(v.shr ? t("shrink.free_after", { size: size(v.freeAfterBk) }) : t("shrink.keeps"))}</span>`;
     const shrink = `<div class="opt">${this._switch(v.scan ? dr.shrink : v.shr, `data-a="shrink" aria-label="${esc(t("shrink.title"))}"`, noRoom)}
-      <div class="two"><span>${esc(t("shrink.title"))} ${this._help("shrink", t("shrink.title"), true)}</span><span class="small muted" style="font-weight:${noRoom ? 500 : 400}">${esc(shrinkSub)}</span></div></div>`;
+      <div class="two"><span>${esc(t("shrink.title"))} ${this._help("shrink", t("shrink.title"), true)}</span>${shrinkSub}</div></div>`;
     const backup = this._backupOpt(v);
     const total = v.diskTotal || 1;
-    const dbW = `${Math.min(100, (v.file / total) * 100).toFixed(1)}%`;
+    const pc = (b) => `${Math.min(100, (b / total) * 100).toFixed(1)}%`;
     const other = Math.max(0, total - v.diskFree - v.file);
-    const otW = `${Math.min(100, (other / total) * 100).toFixed(1)}%`;
-    // Space a shrink needs for its temporary copy, shown on the disk bar.
     const wantShrink = !v.scan && dr.shrink;
-    const ndW = wantShrink ? `${Math.min(100, (Math.min(v.need, v.diskFree) / total) * 100).toFixed(1)}%` : "0%";
-    const segs = `<span class="db" style="width:${dbW}"></span><span class="ot" style="width:${otW}"></span>${wantShrink ? `<span class="nd${noRoom ? " short" : ""}" style="width:${ndW}"></span>` : ""}`;
+    const bkW = v.bkOn && !v.scan ? Math.min(v.bkNeed, v.diskFree) : 0;
+    const ndW = wantShrink ? Math.min(v.need, Math.max(0, v.diskFree - bkW)) : 0;
+    const segs = `<span class="db" style="width:${pc(v.file)}"></span><span class="ot" style="width:${pc(other)}"></span>${bkW ? `<span class="bk${v.bkFits ? "" : " short"}" style="width:${pc(bkW)}"></span>` : ""}${ndW ? `<span class="nd${noRoom ? " short" : ""}" style="width:${pc(ndW)}"></span>` : ""}`;
+    const li = (bg, label, val) => `<span class="li"><span class="dot" style="background:${bg}"></span><span>${esc(label)}</span><b>${esc(val)}</b></span>`;
     const diskPop = ui.help === "disk"
       ? `<span class="pop diskpop" role="tooltip"><span style="display:flex;justify-content:space-between"><b>${esc(t("disk.title"))}</b><span>${esc(size(total))}</span></span>
           <span class="dbar wide">${segs}</span>
-          <span class="li"><span class="dot" style="background:var(--tipTx)"></span><span>${esc(t("disk.db"))}</span><b>${esc(size(v.file))}</b></span>
-          <span class="li"><span class="dot" style="background:rgba(255,255,255,.5)"></span><span>${esc(t("disk.other"))}</span><b>${esc(size(other))}</b></span>
-          <span class="li"><span class="dot" style="background:rgba(255,255,255,.16)"></span><span>${esc(t("disk.free_row"))}</span><b>${esc(size(v.diskFree))}</b></span>
-          ${wantShrink ? `<span class="li"><span class="dot" style="background:${noRoom ? "#E5484D" : "rgba(255,255,255,.5)"}"></span><span>${esc(t("disk.need_row"))}</span><b>${esc(size(v.need))}</b></span>` : ""}</span>`
+          ${li("var(--tipTx)", t("disk.db"), size(v.file))}${li("rgba(255,255,255,.5)", t("disk.other"), size(other))}${li("rgba(255,255,255,.16)", t("disk.free_row"), size(v.diskFree))}
+          ${bkW ? li(v.bkFits ? "#8FB0FF" : "#E5484D", t("disk.backup_row"), `≈ ${size(v.bkNeed)}`) : ""}
+          ${wantShrink ? li(noRoom ? "#E5484D" : "rgba(255,255,255,.5)", t("disk.need_row"), size(v.need)) : ""}</span>`
       : "";
-    const disk = `<span class="rel" data-help="disk"><button class="diskbtn" data-a="help" data-help="disk" aria-label="${esc(t("disk.label"))}"><span class="dt">${esc(t("disk.title"))}</span><span class="dbar">${segs}</span><span class="df${noRoom ? " short" : ""}">${esc(t(noRoom ? "disk.short" : "disk.free", { size: size(v.diskFree) }))}</span></button>${diskPop}</span>`;
+    const disk = `<span class="rel" data-help="disk"><button class="diskbtn" data-a="help" data-help="disk" aria-label="${esc(t("disk.label"))}"><span class="dt">${esc(t("disk.title"))}</span><span class="dbar">${segs}</span></button>${diskPop}</span>`;
     let summary = "";
     if (v.scan) summary = t("save.after_scan");
     else if (ui.done && !v.dirty) summary = `✓ ${ui.done}`;
@@ -1221,9 +1264,10 @@ class KeepwisePanel extends HTMLElement {
     else if (v.dirty) summary = t("save.not_saved");
     const active = v.dirty && !v.scan;
     const saveT = v.needAsk && !v.scan ? t("save.clean") : t("save.save");
-    return `<div class="card bar${stick ? " stick" : ""}" data-key="bar">${night}${shrink}${disk}${backup}
-      <span class="summary d" role="status">${esc(summary)}</span>
-      <button class="btn save lg d" data-a="save" ${active ? "" : "disabled"}>${esc(saveT)}</button></div>`;
+    return `<div class="card bar${stick ? " stick" : ""}" data-key="bar">
+      <div class="grp">${backup}<span class="sep" aria-hidden="true"></span>${disk}${shrink}</div>
+      ${night}
+      <div class="savecol d"><button class="btn save lg" data-a="save" ${active ? "" : "disabled"}>${esc(saveT)}</button><span class="summary" role="status">${esc(summary)}</span></div></div>`;
   }
 
   /** Whether a backup can be made first: {ok, reason}. */
@@ -1231,7 +1275,6 @@ class KeepwisePanel extends HTMLElement {
     const b = this._backup;
     if (!b) return { ok: false, reason: t("backup.checking") };
     if (!b.available || b.configured === false) return { ok: false, reason: t("backup.not_set_up") };
-    if (b.database === false) return { ok: false, reason: t("backup.no_database"), warn: true };
     return { ok: true };
   }
 
@@ -1247,10 +1290,12 @@ class KeepwisePanel extends HTMLElement {
     const st = this._backupState();
     const age = this._backupAge();
     const on = st.ok && dr.backupFirst;
-    const sub = !st.ok ? st.reason : `${age.old ? "⚠ " : ""}${age.text}`;
-    const strong = !st.ok ? !!st.warn : age.old && !on;
+    const noRoom = on && v.ready && !v.scan && !v.bkFits;
+    const sub = noRoom
+      ? `<span class="small warnsub">${esc(t("backup.no_room"))}</span>`
+      : `<span class="small muted" style="font-weight:${!st.ok || (age.old && !on) ? 500 : 400}">${esc(!st.ok ? st.reason : `${age.old ? "⚠ " : ""}${age.text}`)}</span>`;
     return `<div class="opt">${this._switch(on, `data-a="backupFirst" aria-label="${esc(t("backup.title"))}"`, !st.ok)}
-      <div class="two"><span>${esc(t("backup.title"))} ${this._help("backup", t("backup.title"), true)}</span><span class="small muted" style="font-weight:${strong ? 500 : 400}">${esc(sub)}</span></div></div>`;
+      <div class="two"><span>${esc(t("backup.title"))} ${this._help("backup", t("backup.title"), true)}</span>${sub}</div></div>`;
   }
 
   _listView(v) {
@@ -1317,14 +1362,21 @@ class KeepwisePanel extends HTMLElement {
     const st = this._backupState();
     const age = this._backupAge();
     const withBackup = st.ok && dr.backupFirst;
+    const ui = this._ui;
     let backup;
-    if (withBackup) backup = `<div class="infobox"><b>${esc(t("ask.backup_first"))}</b><span>${esc(age.text)}</span></div>`;
+    let blocked = false;
+    if (withBackup && !v.bkFits) {
+      blocked = true;
+      backup = `<div class="warnbox"><b>${esc(t("ask.backup_no_room"))}</b><span>${esc(t("ask.backup_no_room_text", { need: size(v.bkNeed), free: size(v.diskFree) }))}</span><a href="/config/backup/settings" target="_top" style="font-weight:600">${esc(t("ask.backup_settings"))} →</a></div>`;
+    } else if (withBackup) backup = `<div class="infobox"><b>${esc(t("ask.backup_first"))}</b><span>${esc(age.text)}</span></div>`;
     else backup = this._warnBox(st.ok ? t("ask.backup_skipped", { age: age.text }) : st.reason);
+    const ack = blocked ? "" : `<label class="ack"><input class="cb" type="checkbox" data-in="ack" ${ui.ack ? "checked" : ""}><span>${esc(withBackup ? t("ask.ack") : t("ask.ack_nobackup"))}</span></label>`;
+    const go = !blocked && ui.ack;
     return `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(t("ask.title"))}" data-keep>
       <div style="display:flex;align-items:baseline;gap:16px"><h2 style="flex:1">${esc(t("ask.title"))}</h2><span style="font-size:15px;font-weight:500;white-space:nowrap">${esc(sum)}</span></div>
       <div class="asklines">${lines.map(([c, k, dd, val2]) => `<div class="askline"><span class="dot" style="background:${c}"></span><span class="k">${esc(k)}</span><span class="d">${esc(dd)}</span><span class="v">${esc(val2)}</span></div>`).join("")}</div>
-      ${backup}
-      <div class="btns"><button class="btn save lg" data-a="${withBackup ? "runBackup" : "runNow"}">${esc(withBackup ? t("ask.run_backup") : t("ask.run_now"))}</button><button class="btn lg" data-a="close" style="flex:0 1 auto">${esc(t("ask.cancel"))}</button></div></div>`;
+      ${backup}${ack}
+      <div class="btns"><button class="btn save lg" data-a="${withBackup ? "runBackup" : "runNow"}" ${go ? "" : "disabled"}>${esc(withBackup ? t("ask.run_backup") : t("ask.run_now"))}</button><button class="btn lg" data-a="close" style="flex:0 1 auto">${esc(t("ask.cancel"))}</button></div></div>`;
   }
 
   _warnBox(title) {
@@ -1620,10 +1672,10 @@ class KeepwisePanel extends HTMLElement {
         this._onSave();
         return;
       case "runBackup":
-        this._run(true);
+        if (ui.ack) this._run(true);
         return;
       case "runNow":
-        this._run(false);
+        if (ui.ack) this._run(false);
         return;
       case "restart":
         ui.restart = false;
@@ -1672,6 +1724,9 @@ class KeepwisePanel extends HTMLElement {
       return;
     }
     switch (k) {
+      case "ack":
+        ui.ack = el.checked;
+        break;
       case "editN":
         ui.editN = el.value;
         return; // no re-render needed while typing
@@ -1833,6 +1888,7 @@ class KeepwisePanel extends HTMLElement {
     this._closePopups();
     if (v.needAsk) {
       this._ui.modal = "ask";
+      this._ui.ack = false;
       this._backup = null;
       this._render();
       this._loadBackup();

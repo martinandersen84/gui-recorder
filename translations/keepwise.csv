@@ -1,6 +1,6 @@
 "key","context","en","de"
 "app.tagline","Header, line under the name","Keep your Home Assistant database small without losing the history you need.",""
-"ring.title","Above the ring","Your Home Assistant database",""
+"ring.title","Above the ring","Your database",""
 "help.db","Help bubble next to the ring title","Home Assistant stores every sensor value and every state change in this database. History graphs, statistics and the Energy dashboard read from it.
 
 The more devices you have and the more often they report, the faster it grows.",""
@@ -8,9 +8,9 @@ The more devices you have and the more often they report, the faster it grows.",
 "exc.empty_long","Coloured words in the empty text","long-term statistics",""
 "list.to_delete","Header of the list page","{count} to clean up",""
 "backup.title","Switch in the save bar","Back up first",""
-"help.backup","Help bubble","Before a cleanup, Keepwise asks Home Assistant for a backup with your automatic backup settings (where it is stored, password, database included) and waits for it. If the backup fails, nothing is deleted.
+"help.backup","Help bubble","Before a cleanup, Keepwise creates a Home Assistant backup, always with the database, and waits for it. It uses the locations and password of your automatic backup settings. If the backup fails, nothing is deleted.
 
-Only used when something gets deleted.",""
+A backup is written to the Home Assistant disk first, even for cloud locations. If there is too little room, add a network storage (Settings → System → Storage) or another location.",""
 "backup.checking","Under the switch","Checking backups…",""
 "backup.not_set_up","Under the switch","Backups are not set up in Home Assistant",""
 "backup.no_database","Under the switch","Your backups leave out the database",""
@@ -50,9 +50,7 @@ Data used by the Energy dashboard is always kept.",""
 Required as soon as you change anything from the Home Assistant defaults: 10 days of full detail, long-term forever, no exceptions.",""
 "help.shrink","Help bubble","Think of a bookshelf: cleaning empties it, shrinking makes it smaller.
 
-Without shrinking, the file keeps its size and fills the gaps first.
-
-Shrinking needs free disk space for a temporary copy.",""
+Shrinking needs free disk space for a temporary copy of the cleaned-up database. Too little room? Lower full detail for now, clean up and shrink, then set it higher again. See “Common tasks” in the documentation.",""
 "bar.full","Bar label (raw values)","Full detail statistics",""
 "bar.long","Bar label (hourly statistics)","Long-term statistics",""
 "bar.left","Bar label (data of entities that no longer exist)","Data of removed entities",""
@@ -315,3 +313,13 @@ We'll notify you when it's done.",""
 "left.total","Removed entities card, sum line","Total",""
 "left.total_val","Removed entities card, sum value","{count} · {size}",""
 "menu.new_tab","Screen reader, external link","opens in a new tab",""
+"ring.times","Ring, growing: times today's size","{x}× today",""
+"shrink.no_room","Under the switch, not enough room","⚠ Too little room to shrink",""
+"shrink.free_after","Under the switch, on","{size} free · after cleanup",""
+"backup.no_room","Under the switch, not enough room","⚠ Too little room for a backup",""
+"disk.backup_row","Disk tooltip","Backup (estimate)",""
+"ask.backup_no_room","Dialog warning","Not enough space for a backup on the Home Assistant disk",""
+"ask.backup_no_room_text","Dialog warning","The backup needs about {need}, {free} is free. Choose another backup location, or switch off “Back up first” to clean up without one.",""
+"ask.backup_settings","Dialog link","Backup settings",""
+"ask.ack","Dialog checkbox","I understand that deleted data can only be brought back from a backup.",""
+"ask.ack_nobackup","Dialog checkbox, without backup","I clean up without a backup. Deleted data cannot be brought back.",""

@@ -2,13 +2,13 @@
 export const TRANSLATIONS = {
  "en": {
   "app.tagline": "Keep your Home Assistant database small without losing the history you need.",
-  "ring.title": "Your Home Assistant database",
+  "ring.title": "Your database",
   "help.db": "Home Assistant stores every sensor value and every state change in this database. History graphs, statistics and the Energy dashboard read from it.\n\nThe more devices you have and the more often they report, the faster it grows.",
   "exc.empty_full": "full detail",
   "exc.empty_long": "long-term statistics",
   "list.to_delete": "{count} to clean up",
   "backup.title": "Back up first",
-  "help.backup": "Before a cleanup, Keepwise asks Home Assistant for a backup with your automatic backup settings (where it is stored, password, database included) and waits for it. If the backup fails, nothing is deleted.\n\nOnly used when something gets deleted.",
+  "help.backup": "Before a cleanup, Keepwise creates a Home Assistant backup, always with the database, and waits for it. It uses the locations and password of your automatic backup settings. If the backup fails, nothing is deleted.\n\nA backup is written to the Home Assistant disk first, even for cloud locations. If there is too little room, add a network storage (Settings → System → Storage) or another location.",
   "backup.checking": "Checking backups…",
   "backup.not_set_up": "Backups are not set up in Home Assistant",
   "backup.no_database": "Your backups leave out the database",
@@ -34,7 +34,7 @@ export const TRANSLATIONS = {
   "help.exc": "Keep single entities or devices longer or shorter than everything else.\n\n↑ longer, ↓ shorter than your global setting.",
   "help.left": "History of entities that no longer exist in Home Assistant: removed devices, deleted or renamed sensors. Nothing uses it any more.\n\nData used by the Energy dashboard is always kept.",
   "help.night": "Every night at 04:30, Keepwise removes what is older than you set above. The file only gets smaller if “Shrink file” is on too.\n\nRequired as soon as you change anything from the Home Assistant defaults: 10 days of full detail, long-term forever, no exceptions.",
-  "help.shrink": "Think of a bookshelf: cleaning empties it, shrinking makes it smaller.\n\nWithout shrinking, the file keeps its size and fills the gaps first.\n\nShrinking needs free disk space for a temporary copy.",
+  "help.shrink": "Think of a bookshelf: cleaning empties it, shrinking makes it smaller.\n\nShrinking needs free disk space for a temporary copy of the cleaned-up database. Too little room? Lower full detail for now, clean up and shrink, then set it higher again. See “Common tasks” in the documentation.",
   "bar.full": "Full detail statistics",
   "bar.long": "Long-term statistics",
   "bar.left": "Data of removed entities",
@@ -295,7 +295,17 @@ export const TRANSLATIONS = {
   "left.keep_dash": "Keep if on a dashboard",
   "left.total": "Total",
   "left.total_val": "{count} · {size}",
-  "menu.new_tab": "opens in a new tab"
+  "menu.new_tab": "opens in a new tab",
+  "ring.times": "{x}× today",
+  "shrink.no_room": "⚠ Too little room to shrink",
+  "shrink.free_after": "{size} free · after cleanup",
+  "backup.no_room": "⚠ Too little room for a backup",
+  "disk.backup_row": "Backup (estimate)",
+  "ask.backup_no_room": "Not enough space for a backup on the Home Assistant disk",
+  "ask.backup_no_room_text": "The backup needs about {need}, {free} is free. Choose another backup location, or switch off “Back up first” to clean up without one.",
+  "ask.backup_settings": "Backup settings",
+  "ask.ack": "I understand that deleted data can only be brought back from a backup.",
+  "ask.ack_nobackup": "I clean up without a backup. Deleted data cannot be brought back."
  },
  "de": {
   "app.tagline": "",
@@ -592,6 +602,16 @@ export const TRANSLATIONS = {
   "left.keep_dash": "",
   "left.total": "",
   "left.total_val": "",
-  "menu.new_tab": ""
+  "menu.new_tab": "",
+  "ring.times": "",
+  "shrink.no_room": "",
+  "shrink.free_after": "",
+  "backup.no_room": "",
+  "disk.backup_row": "",
+  "ask.backup_no_room": "",
+  "ask.backup_no_room_text": "",
+  "ask.backup_settings": "",
+  "ask.ack": "",
+  "ask.ack_nobackup": ""
  }
 };

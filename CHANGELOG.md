@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- Back up first: the backup always includes the database (with the locations and password of the automatic backup settings). Keepwise estimates whether it fits on the Home Assistant disk and says so under the switch and in the confirmation.
+- Confirmation: a required checkbox before anything is deleted.
+- Save bar in the order things happen: back up, disk, shrink, nightly cleanup. The disk bar shows the space for the backup and the shrink; the expected size moves under the save button; every entry has two lines.
+- Ring: when the database grows, today's size is one full circle and the growth runs on as extra laps ("3.8× today").
+- Fixed: tooltips in the save bar ran out of their box.
+- Smaller: "Your database", aligned titles, bold sizes, light arrows on the handles, smoother handles, optically centred button text, full-width empty text for exceptions.
+- README: common tasks, including what to do when there is not enough space for a backup or a shrink.
+
 ## 0.8.0
 
 - Fixed: after an update the browser could keep old panel files (texts showed as keys like `ring.title`). The panel's files now live under a path with the version.
