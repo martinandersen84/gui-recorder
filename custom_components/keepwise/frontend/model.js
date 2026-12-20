@@ -135,9 +135,11 @@ export function leftoverItems(analysis) {
 
 /**
  * Whether a leftover entity is picked by the "Keep if" rules alone.
- * rules: {keep_recent, keep_dashboard, kept: [ids]}; now in unix seconds.
+ * rules: {pick_none, keep_recent, keep_dashboard, kept: [ids]}; now in unix seconds.
+ * pick_none: no rule picks anything; entities are picked by hand only.
  */
 export function leftoverPicked(item, rules, now) {
+  if (rules.pick_none) return false;
   if ((rules.kept || []).includes(item.entity_id)) return false;
   if (rules.keep_recent && isRecent(item, now)) return false;
   if (rules.keep_dashboard && item.dashboard) return false;

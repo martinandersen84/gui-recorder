@@ -9,6 +9,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import asy
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 pytest.importorskip("hass_frontend")
 
@@ -157,14 +158,16 @@ async def test_delete_safety_checks(recorder_mock, hass: HomeAssistant, hass_ws_
     msg = await client.receive_json()
     assert msg["success"] and msg["result"]["running"] is False and "analysis" not in msg["result"]
 
-    # A failing integration may hide entities that still exist.
+    # An integration that did not load keeps its entities in the registry: never deleted.
     broken = MockConfigEntry(domain="broken_integration", title="Broken", state=ConfigEntryState.SETUP_ERROR)
     broken.add_to_hass(hass)
+    registry = er.async_get(hass)
+    registry.async_get_or_create("sensor", "broken_integration", "gone", suggested_object_id="gone", config_entry=broken)
     keep = {"raw_days": 10, "long_term_days": 0}
-    await client.send_json({"id": 2, "type": "keepwise/save", "settings": keep, "clean_up": True, "leftover_ids": ["sensor.gone"]})
+    await client.send_json({"id": 2, "type": "keepwise/save", "settings": keep, "leftover_ids": ["sensor.gone"]})
     msg = await client.receive_json()
-    assert not msg["success"] and msg["error"]["code"] == "integrations_failing"
-    assert "Broken" in msg["error"]["message"]
+    assert msg["success"] and msg["result"]["leftover_ids"] == []
+    registry.async_remove("sensor.gone")
     await hass.config_entries.async_remove(broken.entry_id)
 
     # Energy dashboard statistics are always kept.
@@ -195,7 +198,7 @@ async def test_diagnostics(recorder_mock, hass: HomeAssistant) -> None:
     from custom_components.keepwise.diagnostics import async_get_config_entry_diagnostics
 
     result = await async_get_config_entry_diagnostics(hass, entry)
-    assert result["version"] == "0.13.0"
+    assert result["version"] == "0.13.1"
     assert "entities" not in result["analysis"] and "unused" not in result["analysis"]
     assert "db_path" not in result["recorder"]
 

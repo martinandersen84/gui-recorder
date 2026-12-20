@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.1
+
+- Orphaned data can be cleaned up while some integrations are not loaded (for example because their server is switched off). Their entities stay in the entity registry, so they never count as orphaned and are never deleted.
+- An error found before the start shows at the step it belongs to.
+- "What to clean up": every switch can be off, so orphaned data is picked by hand only.
+- Exceptions: a ✕ in the selection bar clears the selection.
+- Advanced view: tiny parts of the disk no longer sit under the next one; the orphaned part of the database has straight edges; "Rest" is now "Home Assistant"; a little more room above the disk and less below.
+- The slider bubble shows "Home Assistant default" in the slider's colour with white text. Lighter lines in the ⋯ menu.
+
 ## 0.13.0
 
 - Advanced view: the free space shows only above Apply, not in the disk bar; every part of the disk is at least 15 px wide; the switches line up with the bottom of Apply.
