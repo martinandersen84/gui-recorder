@@ -141,6 +141,33 @@ def undo_take_over(config_dir: str) -> None:
     (root / MANAGED_FILE).unlink(missing_ok=True)
 
 
+def release(config_dir: str) -> bool:
+    """Put the recorder section back into configuration.yaml (when Keepwise is removed).
+
+    The include line is replaced with the managed file's content, so later changes to
+    configuration.yaml stay. Returns True if something changed.
+    """
+    root = Path(config_dir)
+    config = root / "configuration.yaml"
+    managed = root / MANAGED_FILE
+    if not config.exists() or not managed.exists():
+        return False
+    text = config.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    at = next((i for i, line in enumerate(lines) if line.strip() == INCLUDE_LINE), None)
+    if at is None:
+        return False
+    body = [
+        line for line in managed.read_text(encoding="utf-8").split("\n")
+        if line.strip() and not line.startswith("# Recorder settings, managed by Keepwise")
+        and not line.startswith("# Keepwise only changes purge_keep_days")
+    ]
+    block = ["recorder:", *(f"  {line}" for line in body)] if body else ["recorder:"]
+    config.write_text("\n".join([*lines[:at], *block, *lines[at + 1 :]]), encoding="utf-8")
+    managed.unlink(missing_ok=True)
+    return True
+
+
 def required_keep_days(raw_days: list[float]) -> int:
     """purge_keep_days that keeps every raw duration: the longest one, whole days."""
     return max(1, math.ceil(max(raw_days, default=10) - 1e-9))

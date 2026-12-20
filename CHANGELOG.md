@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.0
+
+- New bar at the bottom. The simple view offers only the ways that fit on your disk, as cards with the free space afterwards ("Back up database", "Back up database, Shrink database", and only when needed: without a backup, or deleting old backups). The first card is chosen already unless it loses something.
+- Advanced view: the whole disk to scale (rest, old backups, new backup, database, empty part, room a shrink needs), switches for "Delete old backups" (pick which), "Database backup first" (this disk or another disk such as a network storage) and "Shrink database", red overflow and one-click suggestions ("Delete 6 GB to fit").
+- The window after Apply lists the steps in order and ticks them off; it can be closed while it runs. If a step fails, the rest is skipped and "Try again" runs it once more. Without a backup, the button is orange.
+- Old backups on this disk can be deleted before the cleanup; copies in other locations stay.
+- The backup before a cleanup contains Home Assistant with its database only (no apps, no folders).
+- Room estimates: backup 50 % of the database file, shrink up to twice what is left.
+- "Clean up every night", "Discard changes" and the switch back to the simple view moved to the ⋯ menu. At night Keepwise only deletes; it shrinks only when chosen with Apply.
+- Phones: a small bar with the free space, the chosen way and Apply; cards, Advanced and the window open from the bottom.
+- Removing Keepwise puts the recorder settings back into configuration.yaml.
+- README: "Marketplace" instead of HACS, new bar, backups and space.
+
 ## 0.11.0
 
 - "Orphaned data" instead of "Removed entities"; the card is called "What to clean up", with a new help text and "Total data removed".

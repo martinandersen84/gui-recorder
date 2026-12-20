@@ -25,8 +25,8 @@ const DAY = 86400;
 const HA_RAW_DAYS = 10; // Home Assistant's default purge_keep_days
 const LIST_LIMIT = 100; // rows on the leftover page
 const ADD_LIMIT = 60; // rows in the "+ New" dialog
-const JOB_STEPS = ["backup", "delete", "cleanup", "shrink"];
-const ERRORS = ["integrations_failing", "analysis_old", "not_started", "busy", "no_backup"];
+const JOB_STEPS = ["old_backups", "backup", "delete", "cleanup", "shrink"];
+const ERRORS = ["integrations_failing", "analysis_old", "not_started", "busy", "no_backup", "no_backup_location"];
 const EXC_OPTIONS = ["g", "1", "7", "10", "30", "90", "365", "730", "1095", "1825", "3650", "inf"];
 const MAX_LAPS = 6; // extra laps drawn on the ring when the database grows
 const LAP_MS = 550;
@@ -151,6 +151,21 @@ const STORY_LINES = [
 const LOGO = `<svg class="logo" aria-hidden="true" width="40" height="40" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="#171C33"></rect><g stroke-width="6" stroke-linecap="round"><path d="M12 13.5h20" stroke="#6C97FF"></path><path d="M12 22h13" stroke="#EE7DB8"></path><path d="M12 30.5h6" stroke="#FFC061"></path></g></svg>`;
 const STORY_ICON = `<svg aria-hidden="true" width="30" height="30" viewBox="0 0 36 36"><circle cx="18" cy="18" r="18" fill="#2A3152"></circle><g fill="none" stroke-width="4.5" stroke-linecap="round"><path d="M18 8A10 10 0 1 1 10.3 24.4" stroke="#6C97FF"></path><path d="M8 18.5L8 18" stroke="#EE7DB8"></path><path d="M10.3 11.6A10 10 0 0 1 12 10" stroke="#FFC061"></path></g></svg>`;
 const LOCK = `<svg aria-hidden="true" width="12" height="13" viewBox="0 0 12 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5"></path><path d="M2 5.8h8v5.7H2z" fill="currentColor"></path></svg>`;
+const SVG = (d, w = 18) => `<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex:none;display:block">${d}</svg>`;
+const ICONS = {
+  old: '<path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M3 4h18v4H3z"/><path d="M10 12h4"/>',
+  copy: '<path d="M9 9h11v11H9z"/><path d="M15 9V4H4v11h5"/>',
+  nas: '<path d="M3 13h18v6H3zM3 13l3-8h12l3 8M7 16h.01"/>',
+  warn: '<path d="M12 4L2.5 20h19zM12 10v4.5M12 17.3h.01"/>',
+  shr: '<path d="M3 12h6M6 9l3 3-3 3M21 12h-6M18 9l-3 3 3 3M12 4v16"/>',
+  clean: '<path d="M12 7v5l-3.5 2M4.5 8A8.5 8.5 0 1 1 3.5 12.5M4 4v4.5h4.5"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+};
+const icon = (k) => SVG(ICONS[k] || "");
+const CHECK = SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 18).replace('stroke-width="1.7"', 'stroke-width="2.2"');
+const CROSS = SVG('<path d="M6 6l12 12M18 6L6 18"/>', 18).replace('stroke-width="1.7"', 'stroke-width="2.2"');
+const BULB = SVG('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>', 15);
 const DOTS = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="4" cy="10" r="1.9"></circle><circle cx="10" cy="10" r="1.9"></circle><circle cx="16" cy="10" r="1.9"></circle></svg>`;
 const EXT = `<svg class="ext" aria-hidden="true" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h4v4M12 2L6.5 7.5M10.5 8.5V11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1h2.5"></path></svg>`;
 const MENU_ICON = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>`;
@@ -223,12 +238,14 @@ const CSS = `
   --swOn:#171C33;--knobOn:#FFFFFF;--knobOff:#FFFFFF;--swOff:#A9B0C6;--swDis:#DDE1EC;--knobDis:#FFFFFF;--spin:#2F6BFF;--barBg:#E8EDFB;--save:#16A34A;--saveTx:#FFFFFF;--saveSh:rgba(22,163,74,.38);--halo:rgba(23,28,51,.08);--pill:#DFE4F2;--pillTx:#171C33;--r:var(--ha-card-border-radius,12px);--bd:#E9ECF4;--chip:#EDF0F7;--inp:#F1F3F9;--ringE:#D5DAE7;--cb:#8E96B0;
   --fdBg:#E6EDFF;--fdCo:#1B4FD1;--ltBg:#FBE6F1;--ltCo:#A3246A;--warnBg:#FDF0DB;--warnCo:#7A4700;--pri:#171C33;--priTx:#FFFFFF;--tipBg:#171C33;--tipTx:#FFFFFF;
   --sh:0 14px 48px rgba(38,50,104,.07);--pop:0 16px 56px rgba(23,28,51,.20);--overlay:rgba(23,28,51,.42);--dark:#171C33;--darkTx:#FFFFFF;
+  --blkBg:#F6F8FD;--blk:#E1E6F2;--blkTx:#5A6179;--blkLit:#C3CDEB;--blkLitTx:#171C33;--blkE:#EDF0F8;--blkDash:rgba(90,97,121,.45);--db:linear-gradient(100deg,#2F6BFF,#4A7DFF);--red:#D64560;--badTx:#C42B47;--goodTx:#13804A;--wayBg:rgba(255,255,255,.55);--wayBd:#D6DCEC;--wayOn:#FFFFFF;--hintBg:#E0E8FF;--hintTx:#1B4FD1;--bd2:#C9CFDF;--orange:#E8962A;--orangeTx:#241401;
   container:page/inline-size;min-height:100vh;background:var(--page);color:var(--tx);font:400 14px Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .root.dark{--fd:#5F8FFF;--lt:#E56BB0;--lo:#F6B450;--tx:#F3F5FF;--tx2:#AEB6D3;--muted:#7C86AC;--page:#0E1120;--card:linear-gradient(160deg,#242A45 0%,#1A1F35 70%);
   --hero:radial-gradient(70% 130% at 0% 0%,rgba(66,92,196,.62) 0%,rgba(66,92,196,0) 70%),radial-gradient(60% 130% at 100% 100%,rgba(150,62,130,.5) 0%,rgba(150,62,130,0) 70%),#1E2440;
   --dlg:#2A3150;--barE:rgba(255,255,255,.10);--swOn:#D4D9EC;--knobOn:#1E2440;--knobOff:#7C86AC;--swOff:rgba(255,255,255,.12);--swDis:rgba(255,255,255,.06);--knobDis:#4A5276;--spin:#FFFFFF;--barBg:#2C3560;--save:#2BC46A;--saveTx:#06210F;--saveSh:rgba(43,196,106,.30);--halo:rgba(255,255,255,.10);--pill:rgba(255,255,255,.14);--pillTx:#F3F5FF;--bd:#2F3654;--chip:#343C5E;--inp:#12162A;--ringE:#48517A;--cb:#7C86AC;
   --fdBg:#2A3B74;--fdCo:#C3D4FF;--ltBg:#57294F;--ltCo:#FFC6E4;--warnBg:#453C3C;--warnCo:#FFD596;--pri:#F3F5FF;--priTx:#171C33;--tipBg:#3A4268;--tipTx:#F3F5FF;
-  --sh:0 14px 48px rgba(0,0,0,.22);--pop:0 20px 64px rgba(0,0,0,.5);--overlay:rgba(6,8,18,.66);--dark:#F3F5FF;--darkTx:#171C33}
+  --sh:0 14px 48px rgba(0,0,0,.22);--pop:0 20px 64px rgba(0,0,0,.5);--overlay:rgba(6,8,18,.66);--dark:#F3F5FF;--darkTx:#171C33;
+  --blkBg:#12162B;--blk:#1E2442;--blkTx:#8C96BD;--blkLit:#4A5790;--blkLitTx:#F3F5FF;--blkE:#18203F;--blkDash:rgba(200,208,238,.34);--db:linear-gradient(100deg,#2F5ED0,#3C6BDC);--red:#B5384C;--badTx:#FF8A97;--goodTx:#6FE0B4;--wayBg:rgba(32,39,74,.5);--wayBd:#313A60;--wayOn:#2B3354;--hintBg:#26346B;--hintTx:#BCD0FF;--bd2:#59628A;--orange:#F6B450;--orangeTx:#241401}
 *{box-sizing:border-box}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 b{font-weight:600}
@@ -409,7 +426,7 @@ h2{font-size:16px;font-weight:600}
 @media (prefers-reduced-motion:reduce){.left.on::after{animation:none}}
 .link .cnt{color:var(--tx2);font-weight:400}
 .bar{position:relative;z-index:10;padding:16px 24px;display:flex;align-items:center;gap:32px;flex-wrap:wrap;background:var(--barBg)}
-.bar.stick{position:sticky;bottom:16px}
+.bar.stick{position:sticky;bottom:16px;box-shadow:0 0 0 16px var(--page),var(--sh)}
 .opt{display:flex;align-items:center;gap:12px}
 .opt .two{display:flex;flex-direction:column;gap:2px}
 .opt .two>span:first-child{display:flex;align-items:center;gap:8px;font-weight:500;white-space:nowrap}
@@ -506,6 +523,115 @@ button.chev:hover{background:var(--chip)}
 .details td.num{text-align:right;font-variant-numeric:tabular-nums}
 .errcard{display:flex;flex-direction:column;gap:16px;align-items:flex-start}
 .m{display:none!important}
+/* Bar at the bottom (0.12) */
+.bar{gap:20px 28px}
+.bar .calm{display:flex;align-items:center;gap:24px;width:100%;flex-wrap:wrap}
+.bar .acts{margin-left:auto;display:flex;gap:12px;align-items:center}
+.bar .acts.col{flex-direction:column;align-items:stretch;align-self:flex-end}
+.big{font-size:20px;font-weight:500;line-height:1.25}
+.one{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.two{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bad{color:var(--badTx)}.good{color:var(--goodTx)}
+.btn.out{background:transparent;box-shadow:inset 0 0 0 1.5px var(--bd2)}
+.btn.orange{background:var(--orange);color:var(--orangeTx);font-weight:700;padding:0 24px}
+.ways{flex:1;min-width:0}
+.wq{display:block;font-weight:500;font-size:15px;margin-bottom:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.way{display:flex;flex-direction:column;gap:8px;text-align:left;border:0;border-radius:16px;padding:14px 16px 16px;background:var(--wayBg);box-shadow:inset 0 0 0 1.5px var(--wayBd);color:var(--tx2);min-height:100px;transition:box-shadow 150ms,background 150ms}
+.way.on{background:var(--wayOn);box-shadow:inset 0 0 0 2px var(--swOn);color:var(--tx)}
+.wn{display:flex;justify-content:space-between;align-items:center;font-size:20px;font-weight:500;margin-bottom:2px}
+.wl{display:flex;gap:8px;align-items:center;font-size:13px}
+.wl.warn{color:var(--warnCo)}
+.radio{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--cb);flex:none;transition:box-shadow 150ms}
+.way.on .radio,.orow.on .radio{box-shadow:inset 0 0 0 6px var(--swOn)}
+.adv{width:100%;display:flex;flex-direction:column;gap:16px}
+.dk{display:flex;flex-direction:column;gap:6px}
+.dkrow{display:flex;gap:14px;align-items:stretch}
+.dkbar{position:relative;flex:1;display:flex;height:50px;border-radius:12px;background:var(--blkBg);padding:3px;overflow:hidden}
+.blk{height:100%;border-radius:8px;display:flex;flex-direction:column;justify-content:center;padding:0 8px;overflow:hidden;font-size:11.5px;line-height:1.3;background:var(--blk);color:var(--blkTx);border-right:3px solid var(--blkBg);background-clip:padding-box;transition:width 450ms cubic-bezier(.22,1,.36,1),background 150ms,opacity 150ms;min-width:0}
+.blk b,.blk i{white-space:nowrap;font-style:normal;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.blk i{font-weight:400}
+.blk.nt b,.blk.nt i{display:none}
+.blk.db{background:var(--db);color:#FFFFFF}
+.blk.empty{background:var(--blkE)}
+.blk.dash{background:transparent;outline:1.5px dashed var(--blkDash);outline-offset:-4px}
+.blk.ghost{opacity:.55}
+.blk.lit{background:var(--blkLit);color:var(--blkLitTx);opacity:1}
+.blk.dash.lit{background:var(--blkLit)}
+.blk.free{background:transparent;align-items:flex-end;text-align:right}
+.overz{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,var(--red) 0 7px,transparent 7px 12px);opacity:.75;animation:kwpulse 2s ease-in-out infinite;pointer-events:none}
+@keyframes kwpulse{50%{opacity:.4}}
+.extd{width:160px;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.extd .blk{flex:1;border-radius:10px;border:0}
+.arest{display:flex;align-items:flex-start;gap:20px 28px;flex-wrap:wrap}
+.aopts{display:flex;gap:16px 32px;flex-wrap:wrap;flex:1;align-items:flex-start}
+.aopt{display:flex;flex-direction:column;gap:8px}
+.arow{display:flex;align-items:center;gap:10px;font-weight:500;white-space:nowrap}
+.chip{height:30px;border-radius:9px;border:0;background:var(--chip);color:var(--tx);padding:0 10px;font-size:13px;font-weight:500}
+.hint{display:inline-flex;gap:6px;align-items:center;border:0;background:var(--hintBg);color:var(--hintTx);border-radius:15px;height:30px;padding:0 12px;font-size:13px;font-weight:500;width:max-content}
+.ainfo{display:flex;align-items:center;gap:16px;margin-left:auto}
+.ainfo s{align-self:center}
+.apop{left:0;bottom:calc(100% + 10px);width:360px;max-width:calc(100vw - 40px);padding:18px;display:flex;flex-direction:column;gap:10px;white-space:normal;font-weight:400}
+.orow{display:flex;align-items:center;gap:12px;padding:8px 6px;border:0;background:transparent;text-align:left;width:100%;color:inherit;border-radius:10px}
+.orow .two{flex:1}
+.orow.tgt:not(:disabled):hover{background:var(--chip)}
+.orow:disabled{opacity:.5}
+.olist{max-height:240px;overflow:auto;display:flex;flex-direction:column}
+.ofoot{display:flex;align-items:center;gap:12px;font-size:13px;flex-wrap:wrap}
+.ofoot .btn{margin-left:auto;height:36px}
+.apop .link{font-weight:600;font-size:14px;text-decoration:none;color:var(--fdCo)}
+.bn{display:none}
+.mini{display:flex;align-items:center;gap:12px;width:100%}
+.minitap{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:transparent;text-align:left;padding:0;min-width:0;font-size:16px}
+.minitap .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.menu{width:290px}
+.nitem{justify-content:space-between;gap:12px}
+.nitem .sw{pointer-events:none}
+.lockin{display:flex;flex-direction:column;gap:8px;padding:2px 12px 10px;line-height:1.45}
+.lockin .btn{height:36px;align-self:flex-start}
+.win{max-width:600px;gap:18px}
+.whead{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+.whead h2{flex:1;display:flex;gap:8px;align-items:center;font-size:20px}
+.wfree{font-size:15px;color:var(--tx2)}
+.wfree b{color:var(--tx);font-weight:600}
+.okc{color:var(--goodTx);display:flex}
+.steps{display:flex;flex-direction:column;gap:14px}
+.steps.sepl{border-top:1px solid var(--bd);padding-top:16px}
+.step{display:flex;gap:14px;align-items:center}
+.sic{width:36px;height:36px;border-radius:18px;background:var(--chip);display:flex;align-items:center;justify-content:center;flex:none}
+.step .st{font-weight:500;font-size:15px}
+.step .small{color:var(--tx2)}
+.step.s-wait{opacity:.5}
+.step.s-bad .small{color:var(--badTx)}
+.smark{margin-left:auto;display:flex;color:var(--goodTx)}
+.step.s-bad .smark{color:var(--badTx)}
+.spin2{width:18px;height:18px;border-radius:50%;border:2px solid var(--tx2);border-right-color:transparent;animation:kwspin 900ms linear infinite}
+.wfoot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.wfoot>span.small{flex:1;min-width:180px}
+.wbtns{display:flex;gap:12px;margin-left:auto}
+.overlay.sheet .dlg{animation:kwfade 200ms ease-out}
+@keyframes kwfade{from{opacity:0;transform:translateY(6px)}}
+@keyframes kwup{from{transform:translateY(100%)}}
+.sheetdlg{max-width:600px}
+.sheetdlg .calm{display:flex;flex-direction:column;align-items:stretch;gap:16px}
+.sheetdlg .acts{margin:0;display:flex;gap:12px}
+.sheetdlg .acts .btn{flex:1}
+.sheetdlg .ways{display:flex;flex-direction:column}
+.sheetdlg .cards{grid-template-columns:1fr}
+.sheetdlg .acts.col{flex-direction:row;align-self:stretch;margin-top:16px}
+.sheetdlg .dkrow{flex-direction:column}
+.sheetdlg .extd{width:auto}
+.sheetdlg .blk b,.sheetdlg .blk i{display:none}
+.sheetdlg .aopts{flex-direction:column;gap:14px}
+.sheetdlg .ainfo{width:100%;justify-content:space-between}
+.sheetdlg .apop{position:static;width:auto;box-shadow:none;padding:12px 0 0;background:transparent}
+@media (prefers-reduced-motion:reduce){.overz{animation:none}.spin2{animation-duration:3s}.overlay.sheet .dlg{animation:none}.blk{transition:none}}
+@container page (max-width:899px){
+  .bw{display:none!important}.bn{display:flex!important}
+  .bar.bn{padding:12px 12px 12px 20px}
+  .overlay.sheet{display:flex;align-items:flex-end;justify-content:center;padding:0}
+  .overlay.sheet .dlg{width:100%;max-width:600px;border-radius:24px 24px 0 0;max-height:92vh;overflow:auto;animation:kwup 250ms cubic-bezier(.22,1,.36,1)}
+}
 @container page (max-width:700px){
   .m{display:flex!important}.d{display:none!important}
   .main{padding:8px 16px 16px;gap:16px}
@@ -517,7 +643,7 @@ button.chev:hover{background:var(--chip)}
   .size{position:absolute;right:0;top:0;width:auto;min-height:0;height:24px;flex-direction:row;align-items:center;gap:8px}
   .edit{left:0!important;right:0;transform:none;flex-wrap:wrap;justify-content:center}.edit::before{display:none}
   .tip{width:280px}
-  .bar,.bar.stick{position:relative;bottom:auto;gap:20px}.bar>div,.bar>span.rel{width:100%}
+  .bar{gap:20px}
   .diskpop{left:0}
   .dlg{padding:20px}.askline .k{width:92px}.btns .btn{flex:1 1 100%}
   .heroscan{display:none!important}.find{flex-basis:100%;margin-left:0}.filt{width:100%}
@@ -547,6 +673,8 @@ class KeepwisePanel extends HTMLElement {
       view: "home", modal: null, help: null, helpHover: false, menu: false, disk: false, lock: false,
       drag: null, edit: null, editN: "1", editU: "30", clean: false, over: {}, sel: {}, lq: "", aq: "",
       pick: {}, open: {}, addD: "365", story: 0, done: "", error: "", restart: false, job: null,
+      adv: localStorage.getItem("keepwise.adv") === "1", bar: { bk: false, to: "in", agent: null, sk: false, delOn: false, chosen: false, sig: null },
+      oldOn: {}, pop: null, hot: null, plan: null, phase: null, failStep: null, failText: "", barDone: false,
     };
     this._backup = null;
     this._grab = null;
@@ -631,11 +759,17 @@ class KeepwisePanel extends HTMLElement {
     }
     const last = this._d.last_cleanup;
     ui.job = null;
+    this._resetBar();
+    this._loadBackup();
     if (!last) return;
     if (last.error) {
-      ui.error = String(last.error).startsWith("backup_failed") ? t("error.backup_failed") : t("error.cleanup_failed", { error: last.error });
+      const err = String(last.error);
+      Object.assign(ui, { phase: "fail", failStep: last.step || null,
+        failText: err.startsWith("backup_failed") ? t("win.err_backup") : err === "shrink_no_room" ? t("win.err_room") : err.startsWith("delete_backup_failed") ? t("win.err_delete") : t("win.err_other", { error: err }) });
+      if (ui.modal !== "apply") ui.error = ui.failStep === "backup" ? t("error.backup_failed") : t("error.cleanup_failed", { error: err });
       return;
     }
+    Object.assign(ui, { phase: "done", barDone: true });
     const freed = last.freed_bytes || 0;
     ui.done = freed < 5e5 ? t("done.saved") : last.shrunk ? t("done.freed", { size: size(freed) }) : t("done.reuse", { size: size(freed) });
   }
@@ -676,27 +810,16 @@ class KeepwisePanel extends HTMLElement {
   }
 
   async _loadBackup() {
-    const r = { last: null, available: true, configured: true, database: true };
+    let r;
     try {
-      const info = await this._hass.callWS({ type: "backup/info" });
-      for (const b of info.backups || []) {
-        if (b.database_included === false) continue;
-        const ts = Date.parse(b.date) / 1000;
-        if (!Number.isNaN(ts) && (r.last === null || ts > r.last)) r.last = ts;
-      }
-      try {
-        const config = await this._hass.callWS({ type: "backup/config/info" });
-        const ids = config?.config?.create_backup?.agent_ids || [];
-        r.configured = ids.length > 0;
-        // A backup is always written to the Home Assistant disk first; it stays there for local locations.
-        r.local = ids.some((id) => id.endsWith(".local"));
-      } catch (e) {
-        /* older Home Assistant */
-      }
+      r = await this._hass.callWS({ type: "keepwise/backups" });
     } catch (err) {
-      r.available = false;
+      r = { available: false, agents: [], local: [], local_agent: null, last_ts: null };
     }
     this._backup = r;
+    const ids = new Set((r.local || []).map((b) => b.id));
+    for (const k of Object.keys(this._ui.oldOn)) if (!ids.has(k)) delete this._ui.oldOn[k];
+    this._ui.bar.sig = null;
     this._render();
   }
 
@@ -826,22 +949,15 @@ class KeepwisePanel extends HTMLElement {
     const total = target === INF ? INF : target + targetLt + leftA;
     const changed = durs || wipe;
     const need = total === INF ? data : Math.min(total, data);
-    // Backup first: compressed, roughly 40 % of the file (an estimate). It needs room first; a shrink
-    // afterwards has to fit next to it if it stays on this disk.
-    const bk = this._backup;
-    const bkOn = !!dr.backupFirst && !!bk && bk.available && bk.configured !== false;
-    const bkNeed = bkOn ? file * 0.4 : 0;
-    const bkFits = !bkOn || bkNeed <= v.diskFree;
-    const freeAfterBk = Math.max(0, v.diskFree - (bkOn && bk.local ? bkNeed : 0));
-    const fits = need <= freeAfterBk;
-    Object.assign(v, { bkOn, bkNeed, bkFits, freeAfterBk });
-    const shr = dr.shrink && fits;
+    const fits = need <= v.diskFree;
+    // The ring says "file stays" unless a shrink is chosen in the bar.
+    const shr = !!ui.bar.sk;
     const custom = dr.fd !== HA_RAW_DAYS || dr.lt !== INF || dr.exc.length > 0;
     const nightOn = dr.night || custom;
     const emptyBig = empty >= 1e9 || (file > 0 && empty >= 0.2 * file);
     const shrinkOnly = !changed && emptyBig && shr;
     const settingsDirty = durs || nightOn !== sv.night || dr.shrink !== sv.shrink || dr.backupFirst !== sv.backupFirst || dr.keepRecent !== sv.keepRecent || dr.keepDash !== sv.keepDash;
-    const dirty = settingsDirty || ui.clean || shrinkOnly;
+    const dirty = settingsDirty || ui.clean;
     const preview = changed && size(total) !== size(data);
     const shorter =
       less || dr.lt < sv.lt ||
@@ -972,6 +1088,9 @@ class KeepwisePanel extends HTMLElement {
       ? `<div class="pop menu" data-keep>
           ${v?.ready ? `<button data-a="details">${esc(t("menu.details"))}</button>` : ""}
           ${v && !v.scan && !v.busy && this._d?.recorder?.sqlite !== false ? `<button data-a="scan">${esc(t("menu.scan"))}</button>` : ""}
+          ${v?.live && !v.busy ? this._nightItem(v) : ""}
+          ${v?.live && !v.busy ? `<button data-a="advToggle">${esc(ui.adv ? t("menu.simple") : t("menu.advanced"))}</button>` : ""}
+          ${v?.live && !v.busy && v.dirty ? `<button data-a="discard">${esc(t("save.discard"))}</button>` : ""}
           ${v?.live && !v.busy ? `<button data-a="askReset">${esc(t("menu.reset"))}</button>` : ""}
           <a href="${REPO}#readme" target="_blank" rel="noopener"><span>${esc(t("menu.docs"))}</span>${EXT}<span class="sr">${esc(t("menu.new_tab"))}</span></a>
           <a href="${REPO}/issues/new/choose" target="_blank" rel="noopener"><span>${esc(t("menu.issue"))}</span>${EXT}<span class="sr">${esc(t("menu.new_tab"))}</span></a>
@@ -983,6 +1102,20 @@ class KeepwisePanel extends HTMLElement {
       ${LOGO}<div class="titles"><h1>${esc(t("app.name"))}</h1><span class="tagline">${esc(t("app.tagline"))}</span></div>${storyBtn}
       <span class="rel"><button class="round" data-a="menu" aria-label="${esc(t("menu.more"))}" aria-expanded="${ui.menu}">${DOTS}</button>${menu}</span>
     </header>`;
+  }
+
+  _nightItem(v) {
+    const ui = this._ui;
+    const dr = this._draft;
+    const why = dr.fd !== HA_RAW_DAYS
+      ? dr.fd === INF ? t("lock.why_full_forever") : t("lock.why_full", { duration: dur(dr.fd) })
+      : dr.exc.length ? tn("lock.why_exc", dr.exc.length) : t("lock.why_long", { duration: dur(dr.lt) });
+    const sub = v.custom ? t("night.required") : v.nightOn ? t("night.next", { time: this._d.nightly_at || "04:30" }) : t("night.ha");
+    const item = `<button class="nitem" data-a="night" role="switch" aria-checked="${v.nightOn}"><span class="two"><span>${esc(t("night.title"))}</span><span class="small muted">${esc(sub)}</span></span><span class="sw${v.nightOn ? " on" : ""}${v.custom ? " lock" : ""}" aria-hidden="true"><span>${v.custom ? LOCK : ""}</span></span></button>`;
+    const pop = ui.lock && v.custom
+      ? `<div class="lockin"><span class="small">${esc(t("lock.text", { why }))}</span><button class="btn" data-a="toDefaults">${esc(t("lock.defaults"))}</button></div>`
+      : "";
+    return item + pop;
   }
 
   _help(key, label, up = false) {
@@ -1006,13 +1139,6 @@ class KeepwisePanel extends HTMLElement {
       out.push(this._notices(v));
       out.push(`<div class="boxes" data-key="boxes">${this._exceptions(v)}${this._leftoverCard(v)}</div>`);
       out.push(this._bar(v));
-      const mOn = !v.scan && (v.dirty || !!ui.done || v.busy);
-      if (mOn) {
-        const text = v.busy ? v.busyShort : ui.done && !v.dirty ? `✓ ${ui.done}` : v.preview && v.total !== INF ? `${size(v.file)} → ${size(v.total)}` : t("save.not_saved");
-        out.push(`<div class="m mbar" data-key="mbar"><span role="status">${esc(text)}</span>${
-          v.dirty && !v.busy ? `<button class="btn pri" data-a="save">${esc(v.needAsk ? t("save.clean") : t("save.save"))}</button>` : ""
-        }</div>`);
-      }
     } else if (!v.ready && !d.running) {
       out.push(`<div class="card muted" data-key="wait">${esc(t("scan.starting"))}</div>`);
     }
@@ -1244,89 +1370,383 @@ class KeepwisePanel extends HTMLElement {
     </section>`;
   }
 
+  // ----- The bar at the bottom: how the new settings are applied -----
+
+  /** Sizes and ways for the bar. All sizes in bytes. */
+  _barModel(v) {
+    const ui = this._ui;
+    const B = this._backup || { available: false, agents: [], local: [], local_agent: null };
+    const st = ui.bar;
+    const SPACE = v.diskTotal || 0;
+    const file = v.file;
+    const data = v.data;
+    const changed = v.dirty;
+    const tot = !v.changed ? data : v.total === INF ? data + v.perMonth * 12 : v.total;
+    const c = Math.min(tot, data);
+    const gap = Math.max(0, file - c);
+    const shr = gap >= Math.max(1e8, 0.02 * file);
+    const bkG = file * 0.5;
+    const old = (B.local || []).map((b) => ({ ...b, on: !!ui.oldOn[b.id] }));
+    const oldSum = old.reduce((n, b) => n + (b.bytes || 0), 0);
+    const rest = Math.max(0, SPACE - v.diskFree - file - oldSum);
+    const disks = (B.agents || []).filter((a) => a.kind === "disk");
+    const canBk = !!B.available && !!B.local_agent;
+    // Room needed: during the work (the file stays until it is shrunk, a shrink needs up to
+    // twice what is left for a moment) and afterwards (with growth when more is kept).
+    const fit = (o) => {
+      const bkIn = o.bk && o.to === "in" ? bkG : 0;
+      const base = rest + oldSum - o.del + bkIn;
+      const peak = base + file + (o.sk ? 2 * c : 0);
+      const after = base + (o.sk ? tot : Math.max(file, tot));
+      const need = Math.max(peak, after);
+      return { need, after, free: SPACE - after, over: Math.max(0, need - SPACE) };
+    };
+    // The first card asks for the least, every next one gives more room. Only if a backup and a shrink
+    // do not fit together come the ways that lose something: no backup, or delete all old backups.
+    const way = (n, bk, sk) => {
+      const f = fit({ del: n ? oldSum : 0, bk, to: "in", sk });
+      return f.over > 0 ? null : { n, bk, to: "in", sk, free: f.free };
+    };
+    const best = (n, bk) => (shr && way(n, bk, true)) || way(n, bk, false);
+    let ways = [];
+    if (changed && SPACE) {
+      if (canBk) {
+        const both = shr && way(0, true, true);
+        const plain = way(0, true, false);
+        const lossy = both || (plain && !shr) ? [] : [best(0, false), old.length ? best(old.length, true) : null];
+        ways = [plain, both, ...lossy];
+      } else ways = [way(0, false, false), shr ? way(0, false, true) : null];
+      const seen = new Set();
+      ways = ways.filter((w) => w && !seen.has(`${w.n}${w.bk}${w.sk}`) && seen.add(`${w.n}${w.bk}${w.sk}`)).sort((x, y) => x.free - y.free);
+    }
+    const loses = !!v.needAsk;
+    const lossy = (w) => w.n > 0 || (!w.bk && loses && canBk);
+    const isWay = (w) => !!st.bk === w.bk && (!w.bk || st.to === "in") && !!st.sk === w.sk && old.every((b) => (st.delOn && b.on) === (w.n > 0));
+    const setWay = (w) => {
+      Object.assign(st, { chosen: true, bk: w.bk, to: "in", agent: null, sk: w.sk, delOn: w.n > 0 });
+      ui.oldOn = Object.fromEntries(old.map((b) => [b.id, w.n > 0]));
+    };
+    const startRow = () => {
+      const w = ways[0];
+      if (w && !lossy(w)) setWay(w);
+      else {
+        Object.assign(st, { chosen: false, bk: false, to: "in", agent: null, sk: false, delOn: false });
+        ui.oldOn = {};
+      }
+    };
+    // The sizes changed: work out the ways again. A chosen way stays if it is still there;
+    // ways that lose something are never taken over.
+    const sig = [changed, Math.round(file / 1e6), Math.round(c / 1e6), Math.round(tot / 1e6), old.length, Math.round(oldSum / 1e6), SPACE].join("|");
+    if (st.sig !== sig) {
+      const was = st.sig !== null;
+      st.sig = sig;
+      if (ui.adv) {
+        if (!changed) st.bk = false;
+        if (!shr) st.sk = false;
+      } else {
+        const keep = was && st.chosen && st.bk && !st.delOn && ways.find((w) => w.bk && !w.n && w.sk === !!st.sk);
+        if (keep) setWay(keep);
+        else startRow();
+      }
+    }
+    if (!old.length) st.delOn = false;
+    const gone = st.delOn ? old.filter((b) => ui.oldOn[b.id]) : [];
+    const del = gone.reduce((n, b) => n + (b.bytes || 0), 0);
+    const bk = !!st.bk && changed && canBk;
+    const sk = !!st.sk && shr;
+    const cur = fit({ del, bk, to: st.to, sk });
+    const now = SPACE - (rest + oldSum + file);
+    const picked = st.chosen ? ways.findIndex(isWay) : -1;
+    const own = picked < 0 && !cur.over && (bk || sk || del > 0);
+    const minNeed = Math.min(fit({ del: oldSum, bk: false, sk: false }).need, shr ? fit({ del: oldSum, bk: false, sk: true }).need : Infinity);
+    const dead = changed && minNeed > SPACE;
+    const noRoom = changed && !dead && !ways.length;
+    const dirty = changed || del > 0 || sk;
+    const can = !v.busy && !!SPACE && dirty && !cur.over && (ui.adv ? true : picked >= 0 || own);
+    const agent = bk ? (st.to === "in" ? B.local_agent : st.agent || disks[0]?.id || null) : null;
+    return { SPACE, file, data, tot, c, gap, shr, bkG, old, oldSum, rest, disks, canBk, changed, loses, ways, lossy, setWay, startRow, picked, own, gone, del, bk, sk, cur, now, dead, deadOver: minNeed - SPACE, noRoom, dirty, can, agent, fit, B };
+  }
+
+  /** What one way does, as lines: only what really happens, in the order it happens. */
+  _wayLines(m, w, names) {
+    const out = [];
+    const n = names.length;
+    if (n) out.push(["old", n === m.old.length && n > 1 ? t("bar.del_all") : n === 1 ? t("bar.del_one", { name: names[0] }) : t("bar.del_n", { count: n })]);
+    if (m.changed && m.canBk) out.push(!w.bk ? ["warn", t("bar.no_backup")] : w.to !== "in" ? ["nas", t("bar.backup_other")] : ["copy", t("bar.backup")]);
+    if (w.sk) out.push(["shr", t("bar.shrink")]);
+    return out;
+  }
+
   _bar(v) {
+    if (!v.diskTotal) return "";
+    const m = this._barModel(v);
+    const ui = this._ui;
+    const stick = v.dirty || v.busy || !!ui.barDone;
+    return `<div class="card bar bw${stick ? " stick" : ""}" data-key="bar">${this._barInner(v, m, false)}</div>
+      <div class="card bar bn${stick ? " stick" : ""}" data-key="barn">${this._barMini(v, m)}</div>`;
+  }
+
+  /** Content of the bar, also used in the sheet on phones. */
+  _barInner(v, m, sheet) {
+    const ui = this._ui;
+    if (v.busy) {
+      const w = this._winSteps(v);
+      const nowStep = w.steps.find((s) => s.now) || w.steps[w.steps.length - 1];
+      return `<div class="calm"><div class="two"><b>${esc(nowStep ? nowStep.t : t("busy.clean_short"))}</b><span class="small muted">${esc(t("bar.step_of", { n: Math.min(w.at + 1, w.steps.length), total: w.steps.length }))}</span></div>
+        <div class="acts"><button class="btn lg" data-a="winShow">${esc(t("bar.show"))}</button></div></div>`;
+    }
+    if (ui.adv) return this._barAdv(v, m, sheet);
+    const advBtn = `<button class="btn lg out" data-a="advOn">${esc(t("bar.advanced"))}</button>`;
+    const apply = `<button class="btn save lg" data-a="apply" ${m.can ? "" : "disabled"}>${esc(t("bar.apply"))}</button>`;
+    if (m.ways.length || m.own) {
+      const cards = m.ways.map((w, k) => this._wayCard(m, w, k === m.picked, k, m.old.slice(m.old.length - w.n).map((b) => this._bkName(b))));
+      if (m.own) cards.push(this._wayCard(m, { bk: m.bk, to: ui.bar.to, sk: m.sk, free: m.cur.free }, true, -1, m.gone.map((b) => this._bkName(b))));
+      return `<div class="ways"><span class="wq">${esc(t("bar.question"))}</span><div class="cards" role="radiogroup" aria-label="${esc(t("bar.question"))}">${cards.join("")}</div></div>
+        <div class="acts col">${advBtn}${apply}</div>`;
+    }
+    let left;
+    if (m.dead) left = `<div class="two"><b class="big bad">${esc(t("bar.over", { size: size(m.deadOver) }))}</b><span class="small muted">${esc(t("bar.dead"))}</span></div>`;
+    else if (m.noRoom) left = `<div class="two"><b class="big">${esc(t("bar.no_room"))}</b><span class="small muted">${esc(t("bar.no_room_sub"))}</span></div>`;
+    else if (ui.barDone && !v.dirty) left = `<div class="two"><b class="big">✓ ${esc(t("bar.done"))}</b><span class="small muted">${esc(t("bar.free_of", { free: size(v.diskFree), total: size(m.SPACE) }))}</span></div>`;
+    else left = `<div class="one"><b class="big">${esc(t("bar.free", { size: size(m.cur.free) }))}</b><span class="small muted">${esc(m.del ? this._delLine(m) : t("bar.of_disk", { total: size(m.SPACE) }))}</span></div>`;
+    return `<div class="calm">${left}<div class="acts">${advBtn}${apply}</div></div>`;
+  }
+
+  _bkName(b) {
+    if (!b.ts) return b.name;
+    return new Date(b.ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  }
+
+  _delLine(m) {
+    const n = m.gone.length;
+    return n === 1 ? t("bar.del_one", { name: this._bkName(m.gone[0]) }) : n === m.old.length && n > 1 ? t("bar.del_all") : t("bar.del_n", { count: n });
+  }
+
+  _wayCard(m, w, on, k, names) {
+    const lines = this._wayLines(m, w, names);
+    return `<button class="way${on ? " on" : ""}" role="radio" aria-checked="${on}" data-a="way" data-id="${k}" ${k < 0 ? "tabindex=\"-1\"" : ""}>
+      <span class="wn"><span>${esc(t("bar.free", { size: size(w.free) }))}</span><span class="radio" aria-hidden="true"></span></span>
+      ${lines.map(([ic, text]) => `<span class="wl${ic === "warn" ? " warn" : ""}">${icon(ic)}<span>${esc(text)}</span></span>`).join("")}</button>`;
+  }
+
+  /** Phones: one line with the free space, the chosen way in short and one button. */
+  _barMini(v, m) {
+    const ui = this._ui;
+    if (v.busy) {
+      const w = this._winSteps(v);
+      const nowStep = w.steps.find((s) => s.now) || w.steps[w.steps.length - 1];
+      return `<div class="mini"><div class="two"><b>${esc(nowStep ? nowStep.t : "")}</b><span class="small muted">${esc(t("bar.step_of", { n: Math.min(w.at + 1, w.steps.length), total: w.steps.length }))}</span></div><button class="btn" data-a="winShow">${esc(t("bar.show"))}</button></div>`;
+    }
+    const lines = m.picked >= 0 || m.own ? this._wayLines(m, { bk: m.bk, to: ui.bar.to, sk: m.sk }, m.gone.map((b) => this._bkName(b))).map((x) => x[1]) : [];
+    const head = m.dead ? t("bar.over", { size: size(m.deadOver) }) : ui.barDone && !v.dirty ? `✓ ${t("bar.done")}` : t("bar.free", { size: size(m.cur.free) });
+    const sub = m.dead ? t("bar.dead_short") : lines.length ? lines.join(" · ") : m.noRoom ? t("bar.no_room") : t("bar.of_disk", { total: size(m.SPACE) });
+    const choose = !ui.adv && m.changed && m.ways.length && m.picked < 0 && !m.own;
+    const btn = choose ? `<button class="btn save" data-a="sheetOpen">${esc(t("bar.choose"))}</button>` : `<button class="btn save" data-a="apply" ${m.can ? "" : "disabled"}>${esc(t("bar.apply"))}</button>`;
+    return `<div class="mini"><button class="minitap" data-a="sheetOpen"><b class="${m.dead ? "bad" : ""}">${esc(head)}</b><span class="small muted">${esc(sub)}</span></button>${btn}</div>`;
+  }
+
+  _barAdv(v, m, sheet) {
+    const ui = this._ui;
+    const st = ui.bar;
+    const hot = ui.hot;
+    const vbk = m.bk || (hot === "bk" && m.changed && m.canBk);
+    const vsk = m.sk || (hot === "sk" && m.shr);
+    const vin = vbk && st.to === "in";
+    const kept = m.oldSum - m.del;
+    const blocks = [];
+    const blk = (k, name, b, cls = "") => { if (b > 0) blocks.push({ k, name, b, cls }); };
+    blk("rest", t("bar.b_rest"), m.rest);
+    blk("del", t("bar.b_old"), kept, m.del ? "" : "");
+    if (vin) blk("bk", t("bar.b_new"), m.bkG, m.bk ? "" : " ghost");
+    const dbNow = vsk ? m.tot : Math.max(m.file, m.tot) - m.gap;
+    blk("db", t("bar.b_db"), dbNow, " db");
+    if (m.gap > 0) blk("sk", t("bar.b_empty"), m.gap, vsk ? " dash" + (m.sk ? "" : " ghost") : " empty");
+    if (vsk) blk("sk", t("bar.b_temp"), 2 * m.c, " dash" + (m.sk ? "" : " ghost"));
+    const used = blocks.reduce((n, x) => n + x.b, 0);
+    const free = Math.max(0, m.SPACE - used);
+    const sc = Math.max(m.SPACE, used);
+    const pc = (b) => `${((Math.max(0, b) / sc) * 100).toFixed(3)}%`;
+    const label = (x) => `${x.name}, ${size(x.b)}`;
+    const nt = (b) => (b / sc < 0.08 ? " nt" : "");
+    const bhtml = blocks.map((x) => `<span class="blk${x.cls}${nt(x.b)}${hot && hot === x.k ? " lit" : ""}" style="width:${pc(x.b)}" title="${esc(label(x))}"><b>${esc(x.name)}</b><i>${esc(size(x.b))}</i></span>`).join("")
+      + (free > 0 ? `<span class="blk free${nt(free)}" style="width:${pc(free)}" title="${esc(`${t("bar.b_free")}, ${size(free)}`)}"><b>${esc(t("bar.b_free"))}</b><i>${esc(size(free))}</i></span>` : "");
+    const over = used > m.SPACE ? `<span class="overz" style="left:${pc(m.SPACE)};width:${pc(sc - m.SPACE)}"></span>` : "";
+    const ext = vbk && st.to !== "in" ? `<div class="extd"><span class="small muted">${esc(t("bar.other_disk"))}</span><span class="blk${m.bk ? "" : " ghost"}${hot === "bk" ? " lit" : ""}"><b>${esc(t("bar.b_new"))}</b><i>${esc(size(m.bkG))}</i></span></div>` : "";
+    const fix = (o) => m.cur.over > 0 && m.fit({ del: m.del, bk: m.bk, to: st.to, sk: m.sk, ...o }).over === 0;
+    const hint = (text, a) => `<button class="hint" data-a="${a}">${BULB}<span>${esc(text)}</span></button>`;
+    const sw = (on, a, label2, dis = false) => this._switch(on, `data-a="${a}" aria-label="${esc(label2)}"`, dis);
+    const opts = [];
+    // Delete old backups
+    const delPop = ui.pop === "del" ? this._oldPop(m) : "";
+    opts.push(`<div class="aopt" data-hot="del"><div class="arow">${sw(st.delOn, "delOn", t("bar.o_del"), !m.old.length)}<span class="${m.old.length ? "" : "muted"}">${esc(t("bar.o_del"))}</span>${st.delOn ? `<span class="rel"><button class="chip" data-a="popDel" aria-expanded="${ui.pop === "del"}">${esc(t("bar.select"))} ▾</button>${delPop}</span>` : ""}</div>
+      ${m.oldSum && fix({ del: m.oldSum }) ? hint(t("bar.h_del", { size: size(m.cur.over + m.del) }), "fixDel") : ""}</div>`);
+    if (m.changed && m.canBk) {
+      const toPop = ui.pop === "to" ? this._toPop(m) : "";
+      const toT = st.to === "in" ? t("bar.this_disk") : (m.disks.find((x) => x.id === st.agent) || m.disks[0])?.name || t("bar.other_disk");
+      opts.push(`<div class="aopt" data-hot="bk"><div class="arow">${sw(!!st.bk, "bkOn", t("bar.o_bk"))}<span>${esc(t("bar.o_bk"))}</span>${st.bk ? `<span class="rel"><button class="chip" data-a="popTo" aria-expanded="${ui.pop === "to"}">${esc(toT)} ▾</button>${toPop}</span>` : ""}</div>
+        ${st.bk && st.to === "in" && fix({ to: "out" }) ? hint(t("bar.h_to"), "fixTo") : ""}</div>`);
+    }
+    if (m.shr || st.sk) {
+      opts.push(`<div class="aopt" data-hot="sk"><div class="arow">${sw(!!st.sk, "skOn", t("bar.o_sk"))}<span>${esc(t("bar.o_sk"))}</span>${this._help("shrink", t("bar.o_sk"), true)}</div>
+        ${st.sk && fix({ sk: false }) ? hint(t("bar.h_sk"), "fixSk") : ""}</div>`);
+    }
+    const info = m.cur.over > 0
+      ? `<b class="big bad">${esc(t("bar.over", { size: size(m.cur.over) }))}</b>`
+      : ui.barDone && !v.dirty ? `<b class="big">✓ ${esc(t("bar.done"))}</b>`
+      : m.dirty ? `${Math.abs(m.now - m.cur.free) > 5e7 ? `<s class="small muted">${esc(size(m.now))}</s>` : ""}<b class="big">${esc(t("bar.free", { size: size(m.cur.free) }))}</b>` : "";
+    return `<div class="adv">
+      <div class="dk"><span class="small muted dcap">${esc(t("bar.disk", { total: size(m.SPACE) }))}</span><div class="dkrow"><div class="dkbar">${bhtml}${over}</div>${ext}</div></div>
+      <div class="arest"><div class="aopts">${opts.join("")}</div><div class="ainfo">${info}<button class="btn save lg" data-a="apply" ${m.can ? "" : "disabled"}>${esc(t("bar.apply"))}</button></div></div></div>`;
+  }
+
+  _oldPop(m) {
+    const ui = this._ui;
+    const all = m.old.length && m.old.every((b) => ui.oldOn[b.id]);
+    const sel = m.old.filter((b) => ui.oldOn[b.id]).reduce((n, b) => n + b.bytes, 0);
+    const f = m.fit({ del: sel, bk: m.bk, to: ui.bar.to, sk: m.sk });
+    const need = f.over > 0 ? t("bar.still_needed", { size: size(f.over) }) : m.changed ? t("bar.fits") : t("bar.free_then", { size: size(f.free) });
+    const rows = m.old.map((b) => `<label class="orow"><input class="cb" type="checkbox" data-in="old" data-id="${esc(b.id)}" ${ui.oldOn[b.id] ? "checked" : ""}>
+      <span class="two"><span>${esc(this._bkName(b))}</span><span class="small muted">${esc([b.name, b.elsewhere.length ? t("bar.also_on", { names: b.elsewhere.join(", ") }) : ""].filter(Boolean).join(" · "))}</span></span><b>${esc(size(b.bytes))}</b></label>`).join("");
+    return `<div class="pop apop" role="dialog" aria-label="${esc(t("bar.old_title"))}" data-keep><b>${esc(t("bar.old_title"))}</b><span class="small muted">${esc(t("bar.old_text"))}</span>
+      ${m.old.length > 1 ? `<label class="orow"><input class="cb" type="checkbox" data-in="oldAll" ${all ? "checked" : ""}><span class="two"><span>${esc(t("bar.all"))}</span></span><b>${esc(size(m.oldSum))}</b></label>` : ""}
+      <div class="olist">${rows}</div>
+      <div class="ofoot"><span>${esc(t("bar.selected", { size: size(sel) }))}</span><span class="${f.over > 0 ? "bad" : "good"}">${esc(need)}</span><button class="btn" data-a="closePop">${esc(t("bar.done_btn"))}</button></div></div>`;
+  }
+
+  _toPop(m) {
+    const ui = this._ui;
+    const st = ui.bar;
+    const row = (on, a, id, title, sub, dis = false) => `<button class="orow tgt${on ? " on" : ""}" data-a="${a}" ${id ? `data-id="${esc(id)}"` : ""} ${dis ? "disabled" : ""} role="radio" aria-checked="${on}"><span class="radio" aria-hidden="true"></span><span class="two"><span>${esc(title)}</span><span class="small muted">${esc(sub)}</span></span></button>`;
+    const disks = m.disks.length
+      ? m.disks.map((x) => row(st.to !== "in" && (st.agent || m.disks[0].id) === x.id, "toDisk", x.id, x.name, t("bar.another_disk"))).join("")
+      : row(false, "", "", t("bar.another_disk"), t("bar.another_sub"), true);
+    return `<div class="pop apop" role="dialog" aria-label="${esc(t("bar.to_title"))}" data-keep><b>${esc(t("bar.to_title"))}</b><span class="small muted">${esc(t("bar.to_text"))}</span>
+      ${row(st.to === "in", "toIn", "", t("bar.this_disk"), t("bar.takes", { size: size(m.bkG) }))}${disks}
+      <a class="link" href="/config/storage" target="_top">${esc(t("bar.connect"))} ↗</a></div>`;
+  }
+
+  // ----- The window after Apply -----
+
+  /** What will happen, step by step, from what is chosen in the bar. */
+  _plan(v, m) {
+    const ui = this._ui;
+    const dr = this._draft;
+    const sv = this._saved;
+    const items = [];
+    const n = m.gone.length;
+    if (n) items.push({ key: "old_backups", ic: "old", t: n === 1 ? t("win.del_one") : n === m.old.length && n > 1 ? t("win.del_all", { count: n }) : t("win.del_n", { count: n }), d: n < 4 ? m.gone.map((b) => this._bkName(b)).join(", ") : `${this._bkName(m.gone[n - 1])} – ${this._bkName(m.gone[0])}` });
+    if (m.bk) items.push({ key: "backup", ic: ui.bar.to === "in" ? "copy" : "nas", t: t("win.backup"), d: ui.bar.to === "in" ? t("win.backup_here", { size: size(m.bkG) }) : t("win.backup_other", { size: size(m.bkG), name: (m.disks.find((x) => x.id === m.agent) || {}).name || t("bar.another_disk") }) });
+    if (v.wipe) items.push({ key: "delete", ic: "trash", t: t("win.left"), d: t("win.left_d", { count: num(v.del.length), size: size(v.cut) }) });
+    if (v.durs) {
+      const say = dr.fd !== sv.fd ? t("win.fd", { from: dur(sv.fd), to: dur(dr.fd) }) : dr.lt !== sv.lt ? t("win.lt", { from: dur(sv.lt), to: dur(dr.lt) }) : t("win.exc");
+      items.push({ key: "cleanup", ic: "clean", t: v.shorter ? t("win.shorter") : t("win.longer"), d: say });
+    }
+    if (m.sk) items.push({ key: "shrink", ic: "shr", t: t("win.shrink"), d: t("win.shrink_d", { from: size(m.file), to: size(m.c) }) });
+    return { items, free: m.cur.free, grows: m.tot > m.file + 5e8, night: v.custom, naked: m.loses && !m.bk && m.canBk, gone: n,
+      send: { backup_to: m.agent, delete_backups: m.gone.map((b) => b.id), shrink: m.sk } };
+  }
+
+  /** Steps with their state: in the window, and in the bar while it runs. */
+  _winSteps(v) {
     const ui = this._ui;
     const d = this._d;
-    const dr = this._draft;
-    const stick = (!v.scan && v.dirty) || v.busy;
-    if (v.busy) {
-      return `<div class="card bar stick" data-key="bar"><div class="busy" role="status"><span style="font-weight:500">${esc(v.busyT)}</span><span class="pbar"><span style="width:${v.busyW}"></span></span></div></div>`;
+    const p = ui.plan || this._planFromJob();
+    const phase = this._phase(v);
+    const keys = p.items.map((x) => x.key);
+    let at = phase === "ask" ? -1 : phase === "done" ? keys.length : 0;
+    if (phase === "run") {
+      const i = keys.indexOf(d.step);
+      at = i >= 0 ? i : JOB_STEPS.includes(d.step) || !d.step ? 0 : keys.length - 1;
+      if (!JOB_STEPS.includes(d.step) && d.step) at = keys.length - 1;
     }
-    const lockWhy =
-      dr.fd !== HA_RAW_DAYS
-        ? dr.fd === INF ? t("lock.why_full_forever") : t("lock.why_full", { duration: dur(dr.fd) })
-        : dr.exc.length ? tn("lock.why_exc", dr.exc.length) : t("lock.why_long", { duration: dur(dr.lt) });
-    const lockPop = ui.lock && v.custom
-      ? `<div class="pop lockpop" role="dialog" aria-label="${esc(t("lock.dialog"))}" data-keep><b style="font-size:15px">${esc(t("lock.title"))}</b><span>${esc(t("lock.text", { why: lockWhy }))}</span>
-          <div class="btns" style="gap:8px"><button class="btn pri" data-a="closeLock" style="flex:none">${esc(t("lock.keep"))}</button><button class="btn" data-a="toDefaults" style="flex:none">${esc(t("lock.defaults"))}</button></div></div>`
-      : "";
-    const nightSub = v.custom ? t("night.required") : v.nightOn ? t("night.next", { time: d.nightly_at || "04:30" }) : t("night.ha");
-    const night = `<div class="opt"><span class="rel" style="flex:none;display:flex">${this._switch(v.nightOn, `data-a="night" aria-label="${esc(t("night.title"))}"`, false, v.custom ? " lock" : "", v.custom ? LOCK : "")}${lockPop}</span>
-      <div class="two"><span>${esc(t("night.title"))} ${this._help("night", t("night.title"), true)}</span><span class="small" style="color:${v.custom ? "var(--tx)" : "var(--tx2)"};font-weight:${v.custom ? 500 : 400}">${esc(nightSub)}</span></div></div>`;
-    const noRoom = !v.scan && !v.fits;
-    const warnSub = (text) => `<span class="small warnsub">${esc(text)}</span>`;
-    const shrinkSub = v.scan ? `<span class="small muted">${esc(t("shrink.after"))}</span>`
-      : noRoom ? warnSub(t("shrink.no_room"))
-      : `<span class="small muted">${esc(v.shr ? t("shrink.free_after", { size: size(v.freeAfterBk) }) : t("shrink.keeps"))}</span>`;
-    const shrink = `<div class="opt">${this._switch(v.scan ? dr.shrink : v.shr, `data-a="shrink" aria-label="${esc(t("shrink.title"))}"`, noRoom)}
-      <div class="two"><span>${esc(t("shrink.title"))} ${this._help("shrink", t("shrink.title"), true)}</span>${shrinkSub}</div></div>`;
-    const backup = this._backupOpt(v);
-    const total = v.diskTotal || 1;
-    const pc = (b) => `${Math.min(100, (b / total) * 100).toFixed(1)}%`;
-    const other = Math.max(0, total - v.diskFree - v.file);
-    const wantShrink = !v.scan && dr.shrink;
-    const bkW = v.bkOn && !v.scan ? Math.min(v.bkNeed, v.diskFree) : 0;
-    const ndW = wantShrink ? Math.min(v.need, Math.max(0, v.diskFree - bkW)) : 0;
-    const segs = `<span class="db" style="width:${pc(v.file)}"></span><span class="ot" style="width:${pc(other)}"></span>${bkW ? `<span class="bk${v.bkFits ? "" : " short"}" style="width:${pc(bkW)}"></span>` : ""}${ndW ? `<span class="nd${noRoom ? " short" : ""}" style="width:${pc(ndW)}"></span>` : ""}`;
-    const li = (bg, label, val) => `<span class="li"><span class="dot" style="background:${bg}"></span><span>${esc(label)}</span><b>${esc(val)}</b></span>`;
-    const diskPop = ui.help === "disk"
-      ? `<span class="pop diskpop" role="tooltip"><span style="display:flex;justify-content:space-between"><b>${esc(t("disk.title"))}</b><span>${esc(size(total))}</span></span>
-          <span class="dbar wide">${segs}</span>
-          ${li("var(--tipTx)", t("disk.db"), size(v.file))}${li("rgba(255,255,255,.5)", t("disk.other"), size(other))}${li("rgba(255,255,255,.16)", t("disk.free_row"), size(v.diskFree))}
-          ${bkW ? li(v.bkFits ? "#8FB0FF" : "#E5484D", t("disk.backup_row"), `≈ ${size(v.bkNeed)}`) : ""}
-          ${wantShrink ? li(noRoom ? "#E5484D" : "rgba(255,255,255,.5)", t("disk.need_row"), size(v.need)) : ""}</span>`
-      : "";
-    const disk = `<span class="rel" data-help="disk"><button class="diskbtn" data-a="help" data-help="disk" aria-label="${esc(t("disk.label"))}"><span class="dt">${esc(t("disk.title"))}</span><span class="dbar">${segs}</span></button>${diskPop}</span>`;
-    let summary = "";
-    if (v.scan) summary = t("save.after_scan");
-    else if (ui.done && !v.dirty) summary = `✓ ${ui.done}`;
-    else if (v.preview && v.total !== INF) summary = `${size(v.file)} → ${size(v.total)}`;
-    else if (v.shrinkOnly) summary = t("save.shrink_now", { size: size(v.empty) });
-    else if (v.dirty) summary = t("save.not_saved");
-    const active = v.dirty && !v.scan;
-    const saveT = v.needAsk && !v.scan ? t("save.clean") : t("save.save");
-    return `<div class="card bar${stick ? " stick" : ""}" data-key="bar">
-      <div class="grp">${backup}<span class="sep" aria-hidden="true"></span>${disk}${shrink}</div>
-      ${night}
-      <div class="savecol d"><button class="btn save lg" data-a="save" ${active ? "" : "disabled"}>${esc(saveT)}</button><span class="summary" role="status">${esc(summary)}${active ? ` · <button class="undo" data-a="discard">${esc(t("save.discard"))}</button>` : ""}</span></div></div>`;
+    if (phase === "fail") at = Math.max(0, keys.indexOf(ui.failStep));
+    const steps = p.items.map((x, k) => {
+      const state = phase === "ask" ? "plain" : phase === "done" || k < at ? "ok" : k === at ? (phase === "fail" ? "bad" : "now") : "wait";
+      return { ...x, state, now: state === "now", d: state === "bad" ? ui.failText || x.d : x.d };
+    });
+    return { p, phase, steps, at };
   }
 
-  /** Whether a backup can be made first: {ok, reason}. */
-  _backupState() {
-    const b = this._backup;
-    if (!b) return { ok: false, reason: t("backup.checking") };
-    if (!b.available || b.configured === false) return { ok: false, reason: t("backup.not_set_up") };
-    return { ok: true };
+  _planFromJob() {
+    const names = { old_backups: ["old", t("win.del_some")], backup: ["copy", t("win.backup")], delete: ["trash", t("win.left")], cleanup: ["clean", t("win.history")], shrink: ["shr", t("win.shrink")] };
+    const items = (this._d.steps || []).filter((s) => JOB_STEPS.includes(s)).map((s) => ({ key: s, ic: names[s][0], t: names[s][1], d: "" }));
+    return { items, free: null, night: false, naked: false, gone: 0, send: {} };
   }
 
-  _backupAge() {
-    const b = this._backup;
-    if (!b?.last) return { text: t("backup.none"), old: true };
-    const days = Math.floor((Date.now() / 1000 - b.last) / DAY);
-    return { text: days < 1 ? t("backup.last_today") : tn("backup.last_days", days), old: days >= 1 };
+  _phase(v) {
+    const ui = this._ui;
+    if (v.busy) return "run";
+    return ui.phase || "done";
   }
 
-  _backupOpt(v) {
+  _applyWin(v) {
+    const ui = this._ui;
+    const d = this._d;
+    const w = this._winSteps(v);
+    const { p, phase } = w;
+    const title = { ask: t("win.ask"), run: t("win.run"), done: t("win.done"), fail: ui.failStep === "backup" ? t("win.fail_backup") : t("win.fail") }[phase];
+    const freeNow = d.disk?.free_bytes ?? 0;
+    const freeT = phase === "fail" ? "" : phase === "done" ? `<b>${esc(t("bar.free", { size: size(freeNow) }))}</b>`
+      : p.free == null ? "" : `<b>${esc(t("bar.free", { size: size(p.free) }))}</b> ${esc(p.grows ? t("win.over_time") : t("win.afterwards"))}`;
+    const steps = phase === "done" ? "" : w.steps.map((s) => `<div class="step s-${s.state}"><span class="sic">${icon(s.ic)}</span><span class="two"><span class="st">${esc(s.t)}</span><span class="small">${esc(s.d)}</span></span><span class="smark">${s.state === "ok" ? CHECK : s.state === "now" ? '<span class="spin2"></span>' : s.state === "bad" ? CROSS : ""}</span></div>`).join("");
+    const night = p.night && phase !== "fail" ? `<div class="step s-plain nightl"><span class="sic">${icon("moon")}</span><span class="two"><span class="st">${esc(t("win.night", { time: d.nightly_at || "04:30" }))}</span><span class="small">${esc(phase === "done" ? t("win.night_next") : t("win.night_d"))}</span></span></div>` : "";
+    const firstFail = phase === "fail" && w.at === 0;
+    const note = phase === "ask" ? (p.naked ? t("win.naked") : p.gone ? t("win.gone") : "") : phase === "run" ? t("win.keeps") : phase === "fail" ? (firstFail ? t("win.nothing") : t("win.rest_skipped")) : "";
+    const goT = phase === "fail" ? t("win.retry") : p.naked ? t("win.go_naked") : t("win.go");
+    const hasGo = phase === "ask" || (phase === "fail" && ui.plan);
+    const left = phase === "ask" ? t("win.cancel") : t("win.close");
+    return `<div class="dlg win" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-keep>
+      <div class="whead"><h2 class="${phase === "fail" ? "bad" : ""}">${phase === "done" ? `<span class="okc">${CHECK}</span>` : ""}${esc(title)}</h2><span class="wfree">${freeT}</span></div>
+      ${steps ? `<div class="steps">${steps}</div>` : ""}${night ? `<div class="steps sepl">${night}</div>` : ""}
+      <div class="wfoot"><span class="small ${phase === "ask" && p.naked ? "warnsub" : "muted"}">${esc(note)}</span><span class="wbtns"><button class="btn lg out" data-a="winClose">${esc(left)}</button>${hasGo ? `<button class="btn lg ${p.naked && phase === "ask" ? "orange" : "save"}" data-a="winGo">${esc(goT)}</button>` : ""}</span></div></div>`;
+  }
+
+  async _go() {
+    const v = this._view();
+    const ui = this._ui;
     const dr = this._draft;
-    const st = this._backupState();
-    const age = this._backupAge();
-    const on = st.ok && dr.backupFirst;
-    const noRoom = on && v.ready && !v.scan && !v.bkFits;
-    const sub = noRoom
-      ? `<span class="small warnsub">${esc(t("backup.no_room"))}</span>`
-      : `<span class="small muted" style="font-weight:${!st.ok || (age.old && !on) ? 500 : 400}">${esc(!st.ok ? st.reason : `${age.old ? "⚠ " : ""}${age.text}`)}</span>`;
-    return `<div class="opt">${this._switch(on, `data-a="backupFirst" aria-label="${esc(t("backup.title"))}"`, !st.ok)}
-      <div class="two"><span>${esc(t("backup.title"))} ${this._help("backup", t("backup.title"), true)}</span>${sub}</div></div>`;
+    const p = ui.plan;
+    if (!p || v.busy) return;
+    // A second try sends the same as the first one (the settings are saved by then).
+    const ids = p.ids || (v.wipe ? v.del.map((u) => u.entity_id) : []);
+    p.ids = ids;
+    if (v.wipe && ui.phase === "ask") {
+      // Remember what was deliberately left out, so it is not picked again next time.
+      const gone = new Set(ids);
+      const kept = new Set(dr.kept.filter((x) => !gone.has(x)));
+      for (const u of v.items) if (!v.isOn(u) && v.base(u)) kept.add(u.entity_id);
+      dr.kept = [...kept];
+    }
+    Object.assign(ui, { phase: "run", failStep: null, failText: "", done: "", error: "", barDone: false });
+    if (!p.items.length) {
+      // Only settings changed: save them, nothing to run.
+      await this._save();
+      ui.phase = ui.error ? "fail" : "done";
+      if (!ui.error) ui.barDone = true;
+      this._resetBar();
+      this._render();
+      return;
+    }
+    ui.job = { started: Date.now() / 1000 };
+    this._render();
+    try {
+      const r = await this._hass.callWS({ type: "keepwise/save", settings: toSettings(dr), clean_up: true, leftover_ids: ids, ...p.send });
+      this._saved = fromSettings(r.settings);
+      this._draft = structuredClone(this._saved);
+      Object.assign(ui, { restart: !!r.restart_needed, clean: false, over: {}, view: "home" });
+      this._d.running = true;
+      this._d.steps = p.items.map((x) => x.key);
+    } catch (err) {
+      ui.job = null;
+      Object.assign(ui, { phase: "fail", failStep: p.items[0]?.key, failText: this._errorText(err) });
+    }
+    await this._load();
+  }
+
+  _resetBar() {
+    Object.assign(this._ui.bar, { bk: false, to: "in", agent: null, sk: false, delOn: false, chosen: false, sig: null });
+    this._ui.oldOn = {};
+    this._ui.pop = null;
   }
 
   _listView(v) {
@@ -1370,50 +1790,16 @@ class KeepwisePanel extends HTMLElement {
     const m = this._ui.modal;
     if (!m) return "";
     let inner = "";
-    if (m === "ask" && v.ready) inner = this._askDialog(v);
+    if (m === "apply" && v.ready) inner = this._applyWin(v);
+    else if (m === "sheet" && v.ready) inner = `<div class="dlg sheetdlg" role="dialog" aria-modal="true" aria-label="${esc(t("bar.question"))}" data-keep>${this._barInner(v, this._barModel(v), true)}</div>`;
     else if (m === "add" && v.ready) inner = this._addDialog(v);
     else if (m === "story") inner = this._storyDialog(v);
     else if (m === "details" && v.ready) inner = this._detailsDialog(v);
     else if (m === "reset" && v.ready) inner = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(t("reset.title"))}" data-keep><h2>${esc(t("reset.title"))}</h2><p style="line-height:1.5">${rich(t("reset.text"))}</p>
       <div class="btns"><button class="btn pri lg" data-a="doReset">${esc(t("reset.do"))}</button><button class="btn lg" data-a="close" style="flex:0 1 auto">${esc(t("ask.cancel"))}</button></div></div>`;
     if (!inner) return "";
-    return `<div class="overlay" data-key="overlay" data-a="overlay">${inner}</div>`;
-  }
-
-  _askDialog(v) {
-    const dr = this._draft;
-    const sv = this._saved;
-    const d = this._d;
-    const lines = [];
-    if (dr.fd !== sv.fd || v.less) lines.push(["var(--fd)", t("ask.full"), dr.fd === sv.fd ? t("ask.shorter_exc") : `${dur(sv.fd)} → ${dur(dr.fd)}`, v.less ? `−${size(v.freedFull)}` : v.target === INF || v.target > v.full ? t("ask.grows") : ""]);
-    if (dr.lt !== sv.lt) lines.push(["var(--lt)", t("ask.long"), `${dur(sv.lt)} → ${dur(dr.lt)}`, v.freedLt > 5e5 ? `−${size(v.freedLt)}` : ""]);
-    if (dr.exc.length) lines.push(["var(--muted)", t("ask.exc"), tn("ask.exc_kept", dr.exc.length), ""]);
-    if (v.wipe) lines.push(["var(--lo)", t("ask.left"), t("ask.left_of", { count: num(v.del.length), total: num(v.items.length) }), `−${size(v.cut)}`]);
-    if (v.custom) lines.push(["var(--dark)", t("ask.night"), t("ask.night_text", { time: d.nightly_at || "04:30" }), ""]);
-    lines.push(["var(--dark)", t("ask.file"), v.shr ? t("ask.file_shrinks") : t("ask.file_keeps"), ""]);
-    const sum = v.total === INF ? "" : v.shr ? `${size(v.file)} → ${size(v.total)}` : v.freeAll > 5e5 ? t("ask.reuse", { size: size(v.freeAll) }) : "";
-    const st = this._backupState();
-    const age = this._backupAge();
-    const withBackup = st.ok && dr.backupFirst;
-    const ui = this._ui;
-    let backup;
-    let blocked = false;
-    if (withBackup && !v.bkFits) {
-      blocked = true;
-      backup = `<div class="warnbox"><b>${esc(t("ask.backup_no_room"))}</b><span>${esc(t("ask.backup_no_room_text", { need: size(v.bkNeed), free: size(v.diskFree) }))}</span><a href="/config/backup/settings" target="_top" style="font-weight:600">${esc(t("ask.backup_settings"))} →</a></div>`;
-    } else if (withBackup) backup = `<div class="infobox"><b>${esc(t("ask.backup_first"))}</b><span>${esc(age.text)}</span></div>`;
-    else backup = this._warnBox(st.ok ? t("ask.backup_skipped", { age: age.text }) : st.reason);
-    const ack = blocked ? "" : `<label class="ack"><input class="cb" type="checkbox" data-in="ack" ${ui.ack ? "checked" : ""}><span>${esc(withBackup ? t("ask.ack") : t("ask.ack_nobackup"))}</span></label>`;
-    const go = !blocked && ui.ack;
-    return `<div class="dlg" role="dialog" aria-modal="true" aria-label="${esc(t("ask.title"))}" data-keep>
-      <div style="display:flex;align-items:baseline;gap:16px"><h2 style="flex:1">${esc(t("ask.title"))}</h2><span style="font-size:15px;font-weight:500;white-space:nowrap">${esc(sum)}</span></div>
-      <div class="asklines">${lines.map(([c, k, dd, val2]) => `<div class="askline"><span class="dot" style="background:${c}"></span><span class="k">${esc(k)}</span><span class="d">${esc(dd)}</span><span class="v">${esc(val2)}</span></div>`).join("")}</div>
-      ${backup}${ack}
-      <div class="btns"><button class="btn save lg" data-a="${withBackup ? "runBackup" : "runNow"}" ${go ? "" : "disabled"}>${esc(withBackup ? t("ask.run_backup") : t("ask.run_now"))}</button><button class="btn lg" data-a="close" style="flex:0 1 auto">${esc(t("ask.cancel"))}</button></div></div>`;
-  }
-
-  _warnBox(title) {
-    return `<div class="warnbox"><b>${esc(title)}</b><span>${esc(t("ask.backup_text"))}</span></div>`;
+    const sheet = m === "apply" || m === "sheet";
+    return `<div class="overlay${sheet ? " sheet" : ""}" data-key="overlay" data-a="overlay">${inner}</div>`;
   }
 
   /** Entities and devices for the "+ New" dialog, largest first. */
@@ -1534,6 +1920,7 @@ class KeepwisePanel extends HTMLElement {
   _closePopups(except) {
     const ui = this._ui;
     for (const k of ["menu", "disk", "lock"]) if (k !== except) ui[k] = false;
+    if (except !== "pop") ui.pop = null;
     if (except !== "help") ui.help = null;
     if (except !== "edit") ui.edit = null;
   }
@@ -1547,7 +1934,7 @@ class KeepwisePanel extends HTMLElement {
     const ui = this._ui;
     const a = el?.dataset.a;
     if (!el || (a === "overlay" && inPopup)) {
-      if (!inPopup && (ui.menu || ui.disk || ui.lock || ui.help || ui.edit)) {
+      if (!inPopup && (ui.menu || ui.disk || ui.lock || ui.help || ui.edit || ui.pop)) {
         this._closePopups();
         this._render();
       }
@@ -1558,6 +1945,7 @@ class KeepwisePanel extends HTMLElement {
     const changed = () => {
       ui.done = "";
       ui.error = "";
+      ui.barDone = false;
     };
     switch (a) {
       case "hamb":
@@ -1625,6 +2013,7 @@ class KeepwisePanel extends HTMLElement {
         break;
       case "close":
       case "overlay":
+        if (ui.modal === "apply" && ui.phase !== "run" && !this._d.running) Object.assign(ui, { plan: null, phase: null });
         ui.modal = null;
         break;
       case "editSet": {
@@ -1678,7 +2067,6 @@ class KeepwisePanel extends HTMLElement {
       case "night": {
         const custom = dr.fd !== HA_RAW_DAYS || dr.lt !== INF || dr.exc.length > 0;
         if (custom) {
-          this._closePopups("lock");
           ui.lock = !ui.lock;
         } else {
           dr.night = !dr.night;
@@ -1718,15 +2106,96 @@ class KeepwisePanel extends HTMLElement {
         this._addPicked();
         changed();
         break;
-      case "save":
-        this._onSave();
+      case "apply": {
+        const v = this._view();
+        if (!v.ready || v.scan || v.busy) return;
+        const m = this._barModel(v);
+        if (!m.can) return;
+        this._closePopups();
+        Object.assign(ui, { plan: this._plan(v, m), phase: "ask", modal: "apply", pop: null });
+        break;
+      }
+      case "winGo":
+        if (ui.phase === "ask" || ui.phase === "fail") this._go();
         return;
-      case "runBackup":
-        if (ui.ack) this._run(true);
-        return;
-      case "runNow":
-        if (ui.ack) this._run(false);
-        return;
+      case "winClose":
+        ui.modal = null;
+        if (ui.phase !== "run" && !(this._d.running)) Object.assign(ui, { plan: null, phase: null });
+        break;
+      case "winShow":
+        ui.modal = "apply";
+        break;
+      case "sheetOpen":
+        ui.modal = "sheet";
+        break;
+      case "advOn":
+      case "advToggle": {
+        ui.adv = a === "advOn" ? true : !ui.adv;
+        localStorage.setItem("keepwise.adv", ui.adv ? "1" : "0");
+        ui.menu = false;
+        ui.pop = null;
+        const v = this._view();
+        if (v.ready) {
+          const m = this._barModel(v);
+          if (ui.adv && m.changed && !m.dead && m.picked < 0 && !m.own) Object.assign(ui.bar, { bk: m.canBk, to: m.noRoom && m.disks.length ? "out" : "in", agent: m.disks[0]?.id || null });
+          if (!ui.adv && m.cur.over > 0) { ui.bar.sig = null; }
+          if (!ui.adv) ui.bar.chosen = true;
+        }
+        break;
+      }
+      case "way": {
+        const v = this._view();
+        const m = this._barModel(v);
+        const w = m.ways[Number(id)];
+        if (w) m.setWay(w);
+        break;
+      }
+      case "delOn":
+        if (!this._backup?.local?.length) return;
+        ui.bar.delOn = !ui.bar.delOn;
+        ui.pop = ui.bar.delOn ? "del" : null;
+        ui.bar.chosen = true;
+        break;
+      case "bkOn":
+        ui.bar.bk = !ui.bar.bk;
+        ui.pop = null;
+        ui.bar.chosen = true;
+        break;
+      case "skOn":
+        ui.bar.sk = !ui.bar.sk;
+        ui.pop = null;
+        ui.bar.chosen = true;
+        break;
+      case "popDel":
+        ui.pop = ui.pop === "del" ? null : "del";
+        break;
+      case "popTo":
+        ui.pop = ui.pop === "to" ? null : "to";
+        break;
+      case "closePop":
+        ui.pop = null;
+        if (ui.bar.delOn && !Object.values(ui.oldOn).some(Boolean)) ui.bar.delOn = false;
+        break;
+      case "toIn":
+        Object.assign(ui.bar, { to: "in", agent: null });
+        ui.pop = null;
+        break;
+      case "toDisk":
+        Object.assign(ui.bar, { to: "out", agent: id });
+        ui.pop = null;
+        break;
+      case "fixDel":
+        ui.bar.delOn = true;
+        ui.oldOn = Object.fromEntries((this._backup?.local || []).map((b) => [b.id, true]));
+        ui.pop = "del";
+        break;
+      case "fixTo":
+        Object.assign(ui.bar, { to: "out", agent: this._backup?.agents?.find((x) => x.kind === "disk")?.id || null });
+        ui.pop = "to";
+        break;
+      case "fixSk":
+        ui.bar.sk = false;
+        break;
       case "restart":
         ui.restart = false;
         this._hass.callService("homeassistant", "restart");
@@ -1774,8 +2243,13 @@ class KeepwisePanel extends HTMLElement {
       return;
     }
     switch (k) {
-      case "ack":
-        ui.ack = el.checked;
+      case "old":
+        ui.oldOn = { ...ui.oldOn, [id]: el.checked };
+        ui.bar.chosen = true;
+        break;
+      case "oldAll":
+        ui.oldOn = Object.fromEntries((this._backup?.local || []).map((b) => [b.id, el.checked]));
+        ui.bar.chosen = true;
         break;
       case "editN":
         ui.editN = el.value;
@@ -1923,6 +2397,16 @@ class KeepwisePanel extends HTMLElement {
 
   _onHover(e, over) {
     if (!window.matchMedia?.("(hover: hover)").matches) return;
+    const hotEl = e.composedPath()[0]?.closest?.("[data-hot]");
+    if (hotEl || this._ui.hot) {
+      const k = over && hotEl ? hotEl.dataset.hot : null;
+      if (!over && hotEl && hotEl.contains(e.relatedTarget)) {
+        /* still inside */
+      } else if (this._ui.hot !== k) {
+        this._ui.hot = k;
+        this._render();
+      }
+    }
     const el = e.composedPath()[0]?.closest?.("[data-help]");
     if (!el) return;
     const ui = this._ui;
@@ -1939,22 +2423,6 @@ class KeepwisePanel extends HTMLElement {
   }
 
   // ----- Saving -----
-
-  _onSave() {
-    const v = this._view();
-    if (!v.ready || v.scan || v.busy || !v.dirty) return;
-    this._closePopups();
-    if (v.needAsk) {
-      this._ui.modal = "ask";
-      this._ui.ack = false;
-      this._backup = null;
-      this._render();
-      this._loadBackup();
-      return;
-    }
-    if (v.shrinkOnly) this._run(false);
-    else this._save();
-  }
 
   _errorText(err) {
     return ERRORS.includes(err.code) ? t(`error.${err.code}`, { names: err.message || "" }) : t("error.save_failed", { error: err.message || String(err) });
@@ -1973,37 +2441,6 @@ class KeepwisePanel extends HTMLElement {
     await this._load();
   }
 
-  async _run(backup) {
-    const v = this._view();
-    const ui = this._ui;
-    const dr = this._draft;
-    const ids = v.wipe ? v.del.map((u) => u.entity_id) : [];
-    if (v.wipe) {
-      // Remember what was deliberately left out, so it is not picked again next time.
-      const gone = new Set(ids);
-      const kept = new Set(dr.kept.filter((x) => !gone.has(x)));
-      for (const u of v.items) if (!v.isOn(u) && v.base(u)) kept.add(u.entity_id);
-      dr.kept = [...kept];
-    }
-    ui.modal = null;
-    ui.job = { started: Date.now() / 1000 };
-    ui.done = "";
-    ui.error = "";
-    this._render();
-    try {
-      const r = await this._hass.callWS({ type: "keepwise/save", settings: toSettings(dr), clean_up: true, backup, leftover_ids: ids });
-      this._saved = fromSettings(r.settings);
-      this._draft = structuredClone(this._saved);
-      Object.assign(ui, { restart: !!r.restart_needed, clean: false, over: {}, view: "home" });
-      // The job runs in the background: follow it.
-      this._d.running = true;
-      this._d.steps = [...JOB_STEPS];
-    } catch (err) {
-      ui.job = null;
-      ui.error = this._errorText(err);
-    }
-    await this._load();
-  }
 }
 
 if (!customElements.get("keepwise-panel")) customElements.define("keepwise-panel", KeepwisePanel);

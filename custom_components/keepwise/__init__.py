@@ -29,6 +29,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
 
 from . import recorder_access, recorder_config
 from .analysis import FORMAT_VERSION, STEPS, Analysis, analyze, count_states
@@ -283,49 +284,117 @@ def _is_custom(settings: dict) -> bool:
     return settings["raw_days"] != 10 or settings["long_term_days"] != 0 or bool(settings.get("exceptions"))
 
 
-async def _async_backup_with_database(hass: HomeAssistant) -> None:
-    """Create a backup before a cleanup: always with the database.
+LOCAL_AGENTS = ("hassio.local", "backup.local")
+BACKUP_NAME = "Keepwise: before cleanup"
 
-    Uses the locations, password, apps and folders of the automatic backup
-    settings, but never leaves out the database, which is what gets cleaned up.
+
+def _agent_kind(agent_id: str) -> str:
+    """local: this disk. disk: a network storage or extra disk added in Home Assistant
+    (written there directly). remote: cloud and integrations (written here first)."""
+    if agent_id in LOCAL_AGENTS:
+        return "local"
+    if agent_id.startswith("hassio."):
+        return "disk"
+    return "remote"
+
+
+async def _async_backup_info(hass: HomeAssistant) -> dict:
+    """Backup locations and the backups on this disk, for the bar at the bottom."""
+    if "backup" not in hass.config.components:
+        return {"available": False, "agents": [], "local": [], "local_agent": None, "last_ts": None}
+    from homeassistant.components.backup import async_get_manager  # noqa: PLC0415
+
+    manager = async_get_manager(hass)
+    agents = [
+        {"id": agent_id, "name": agent.name, "kind": _agent_kind(agent_id)}
+        for agent_id, agent in manager.backup_agents.items()
+    ]
+    local_agent = next((a["id"] for a in agents if a["kind"] == "local"), None)
+    backups, _errors = await manager.async_get_backups()
+    local: list[dict] = []
+    last_ts: float | None = None
+    for backup in backups.values():
+        try:
+            ts = dt_util.parse_datetime(backup.date)
+            stamp = ts.timestamp() if ts else None
+        except (TypeError, ValueError):
+            stamp = None
+        if backup.database_included and stamp and (last_ts is None or stamp > last_ts):
+            last_ts = stamp
+        if local_agent and local_agent in backup.agents:
+            local.append(
+                {
+                    "id": backup.backup_id,
+                    "name": backup.name,
+                    "ts": stamp,
+                    "bytes": backup.agents[local_agent].size,
+                    "elsewhere": sorted(
+                        manager.backup_agents[a].name
+                        for a in backup.agents
+                        if a != local_agent and a in manager.backup_agents
+                    ),
+                    "keepwise": backup.name == BACKUP_NAME,
+                }
+            )
+    local.sort(key=lambda b: b["ts"] or 0, reverse=True)
+    return {"available": True, "agents": agents, "local": local, "local_agent": local_agent, "last_ts": last_ts}
+
+
+async def _async_backup_with_database(hass: HomeAssistant, agent_id: str) -> None:
+    """Back up Home Assistant with its database before a cleanup.
+
+    Only Home Assistant itself (settings and database), no apps or folders: that is
+    what gets changed, and it keeps the size predictable. Uses the password of the
+    automatic backup settings.
     """
     from homeassistant.components.backup import async_get_manager  # noqa: PLC0415
 
     manager = async_get_manager(hass)
-    cfg = manager.config.data.create_backup
-    agent_ids = list(cfg.agent_ids)
-    if not agent_ids:
-        raise RuntimeError("no_backup_location")
     await manager.async_create_backup(
-        agent_ids=agent_ids,
-        include_addons=cfg.include_addons,
-        include_all_addons=cfg.include_all_addons,
+        agent_ids=[agent_id],
+        include_addons=None,
+        include_all_addons=False,
         include_database=True,
-        include_folders=cfg.include_folders,
+        include_folders=None,
         include_homeassistant=True,
-        name="Keepwise: before cleanup",
-        password=cfg.password,
+        name=BACKUP_NAME,
+        password=manager.config.data.create_backup.password,
     )
+
+
+async def _async_delete_old_backups(hass: HomeAssistant, backup_ids: list[str], agent_id: str) -> None:
+    """Delete backups from this disk only; copies in other locations stay."""
+    from homeassistant.components.backup import async_get_manager  # noqa: PLC0415
+
+    manager = async_get_manager(hass)
+    for backup_id in backup_ids:
+        errors = await manager.async_delete_backup(backup_id, agent_ids=[agent_id])
+        if errors:
+            raise RuntimeError(f"delete_backup_failed:{next(iter(errors.values()))}")
 
 
 async def _async_apply_job(
     hass: HomeAssistant,
     data: KeepwiseData,
     *,
-    backup: bool = False,
+    backup_to: str | None = None,
+    delete_backups: list[str] | None = None,
+    local_agent: str | None = None,
     leftover_ids: list[str] | None = None,
     durations: bool = True,
     shrink: bool | None = None,
     nightly: bool = False,
 ) -> None:
-    """Back up, delete leftover data, apply durations, shrink the file, calculate again.
+    """Delete old backups, back up, delete leftover data, apply durations, shrink, calculate again.
 
-    shrink None means: only if the cleanup freed a lot (used at night).
-    If the backup fails, nothing is deleted.
+    shrink None means: only if the cleanup freed a lot. If a step fails, everything
+    after it is skipped; if the backup fails, nothing is deleted.
     """
     leftover_ids = leftover_ids or []
+    delete_backups = delete_backups or []
     data.steps = (
-        (["backup"] if backup else [])
+        (["old_backups"] if delete_backups and local_agent else [])
+        + (["backup"] if backup_to else [])
         + (["delete"] if leftover_ids else [])
         + (["cleanup"] if durations else [])
         + (["shrink"] if shrink is not False else [])
@@ -337,10 +406,13 @@ async def _async_apply_job(
     summary: dict[str, Any] = {"nightly": nightly}
     try:
         await _async_wait_for_recorder(hass)
-        if backup:
+        if delete_backups and local_agent:
+            data.step = "old_backups"
+            await _async_delete_old_backups(hass, delete_backups, local_agent)
+        if backup_to:
             data.step = "backup"
             try:
-                await _async_backup_with_database(hass)
+                await _async_backup_with_database(hass, backup_to)
             except Exception as err:
                 raise RuntimeError(f"backup_failed:{err}") from err
         if leftover_ids:
@@ -361,19 +433,22 @@ async def _async_apply_job(
             freed += result["freed_bytes"]
             summary.update({k: v for k, v in result.items() if k != "freed_bytes"})
         used = analysis.get("used_bytes", 0)
+        asked = shrink is True
         if shrink is None:
             shrink = freed >= REPACK_MIN_BYTES or (used and freed >= REPACK_MIN_SHARE * used)
         summary["shrunk"] = False
-        if shrink and (freed > 0 or analysis.get("free_in_file_bytes", 0) > 0):
+        if shrink and (asked or freed > 0 or analysis.get("free_in_file_bytes", 0) > 0):
             data.step, data.fraction = "shrink", 0.0
             expected = max(0, used - freed)
             if await async_repack(hass, expected):
                 await recorder_access.recorder(hass).async_block_till_done()
                 summary["shrunk"] = True
+            elif asked:
+                raise RuntimeError("shrink_no_room")
     except Exception as err:  # noqa: BLE001 - shown in the panel
         _LOGGER.exception("Keepwise cleanup failed")
         data.error = str(err)
-        data.last_cleanup = {"finished_at": time.time(), "error": str(err), "nightly": nightly}
+        data.last_cleanup = {"finished_at": time.time(), "error": str(err), "step": data.step, "nightly": nightly}
         await data.state_store.async_save({"last_cleanup": data.last_cleanup})
         return
     data.started_at = time.time()
@@ -456,6 +531,19 @@ def ws_progress(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     connection.send_result(msg["id"], _progress(data))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "keepwise/backups"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_backups(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Backup locations and the backups on this disk."""
+    try:
+        info = await _async_backup_info(hass)
+    except Exception as err:  # noqa: BLE001 - the panel works without it
+        _LOGGER.warning("Keepwise could not list backups: %s", err)
+        info = {"available": False, "agents": [], "local": [], "local_agent": None, "last_ts": None}
+    connection.send_result(msg["id"], info)
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): "keepwise/analyze", vol.Optional("exact", default=False): bool}
 )
@@ -477,6 +565,9 @@ def ws_analyze(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
         vol.Required("settings"): dict,
         vol.Optional("clean_up", default=False): bool,
         vol.Optional("backup", default=False): bool,
+        vol.Optional("backup_to"): vol.Any(str, None),
+        vol.Optional("delete_backups", default=list): [str],
+        vol.Optional("shrink"): bool,
         vol.Optional("leftover_ids", default=list): [str],
     }
 )
@@ -502,9 +593,17 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         if hass.state is not CoreState.running or recorder_access.migration_in_progress(hass):
             connection.send_error(msg["id"], "not_started", "Home Assistant has not finished starting")
             return
-        if msg["backup"] and "backup" not in hass.config.components:
+        wants_backup = msg["backup"] or bool(msg.get("backup_to")) or bool(msg["delete_backups"])
+        if wants_backup and "backup" not in hass.config.components:
             connection.send_error(msg["id"], "no_backup", "The backup integration is not loaded")
             return
+        info = await _async_backup_info(hass) if wants_backup else {"agents": [], "local": [], "local_agent": None}
+        backup_to = msg.get("backup_to") or (info["local_agent"] if msg["backup"] else None)
+        if backup_to and backup_to not in {a["id"] for a in info["agents"]}:
+            connection.send_error(msg["id"], "no_backup_location", "This backup location is not available")
+            return
+        local_ids = {b["id"] for b in info["local"]}
+        delete_backups = [b for b in msg["delete_backups"] if b in local_ids]
     if msg["leftover_ids"]:
         if failing := failing_integrations(hass):
             # Their entities may be missing right now and look unused.
@@ -527,7 +626,13 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         data.start(
             hass,
             _async_apply_job(
-                hass, data, backup=msg["backup"], leftover_ids=leftover_ids, shrink=settings["shrink"]
+                hass,
+                data,
+                backup_to=backup_to,
+                delete_backups=delete_backups,
+                local_agent=info["local_agent"],
+                leftover_ids=leftover_ids,
+                shrink=msg.get("shrink", False),
             ),
             "keepwise_cleanup",
         )
@@ -547,7 +652,7 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register what lives as long as Home Assistant runs: commands and files."""
-    for command in (ws_overview, ws_progress, ws_analyze, ws_save):
+    for command in (ws_overview, ws_progress, ws_backups, ws_analyze, ws_save):
         websocket_api.async_register_command(hass, command)
     version = str((await async_get_integration(hass, DOMAIN)).version)
     # The panel's files live under a path with the version in it, so that a browser
@@ -607,8 +712,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KeepwiseConfigEntry) -> 
     @callback
     def _nightly(_now: Any) -> None:
         if data.settings_saved and data.settings.get("nightly") and not data.running:
-            shrink = None if data.settings.get("shrink", True) else False
-            data.start(hass, _async_apply_job(hass, data, shrink=shrink, nightly=True), "keepwise_cleanup")
+            # At night Keepwise only deletes; the file is shrunk only when chosen with Apply.
+            data.start(hass, _async_apply_job(hass, data, shrink=False, nightly=True), "keepwise_cleanup")
 
     entry.async_on_unload(
         async_track_time_change(hass, _nightly, hour=NIGHTLY_HOUR, minute=NIGHTLY_MINUTE, second=0)
@@ -625,7 +730,19 @@ async def async_unload_entry(hass: HomeAssistant, entry: KeepwiseConfigEntry) ->
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Delete the stored analysis and settings when Keepwise is removed."""
+    """Delete the stored analysis and settings when Keepwise is removed, and give the
+    recorder section back to configuration.yaml, so Home Assistant cleans up by itself."""
+    try:
+        if await hass.async_add_executor_job(recorder_config.release, hass.config.config_dir):
+            persistent_notification.async_create(
+                hass,
+                "Keepwise was removed. The recorder settings are back in configuration.yaml. "
+                "Restart Home Assistant so it cleans up by itself again.",
+                title="Keepwise removed",
+                notification_id="keepwise_removed",
+            )
+    except Exception:  # noqa: BLE001 - removing must not fail
+        _LOGGER.exception("Keepwise could not give back the recorder settings")
     await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()
     await Store(hass, SETTINGS_VERSION, SETTINGS_KEY).async_remove()
     await Store(hass, STORAGE_VERSION, STATE_KEY).async_remove()

@@ -105,3 +105,19 @@ def test_required_keep_days() -> None:
     assert rc.required_keep_days([0.5]) == 1
     assert rc.required_keep_days([30.2]) == 31
     assert rc.required_keep_days([]) == 10
+
+
+def test_release_puts_the_section_back(tmp_path) -> None:
+    (tmp_path / "configuration.yaml").write_text(
+        "default_config:\n\nrecorder:\n  purge_keep_days: 90\n  auto_purge: true\n\nhttp:\n  server_port: 8123\n",
+        encoding="utf-8",
+    )
+    assert rc.take_over(str(tmp_path), None).state == "taken_over"
+    rc.write_keep_days(str(tmp_path), 30)
+    assert rc.release(str(tmp_path)) is True
+    text = (tmp_path / "configuration.yaml").read_text(encoding="utf-8")
+    assert "!include" not in text
+    assert "recorder:\n  purge_keep_days: 30\n  auto_purge: true\n" in text
+    assert "http:\n  server_port: 8123" in text
+    assert not (tmp_path / rc.MANAGED_FILE).exists()
+    assert rc.release(str(tmp_path)) is False

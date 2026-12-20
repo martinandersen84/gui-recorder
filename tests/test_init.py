@@ -195,7 +195,7 @@ async def test_diagnostics(recorder_mock, hass: HomeAssistant) -> None:
     from custom_components.keepwise.diagnostics import async_get_config_entry_diagnostics
 
     result = await async_get_config_entry_diagnostics(hass, entry)
-    assert result["version"] == "0.11.0"
+    assert result["version"] == "0.12.0"
     assert "entities" not in result["analysis"] and "unused" not in result["analysis"]
     assert "db_path" not in result["recorder"]
 
@@ -289,3 +289,13 @@ async def test_take_over_and_apply(recorder_mock, hass: HomeAssistant, hass_ws_c
     assert result["config"]["state"] == "managed"
     assert result["required_keep_days"] == 30 and result["restart_needed"] is True
     assert result["last_cleanup"]["finished_at"] <= time.time()
+
+
+def test_backup_location_kinds() -> None:
+    from custom_components.keepwise import _agent_kind
+
+    assert _agent_kind("hassio.local") == "local"
+    assert _agent_kind("backup.local") == "local"
+    assert _agent_kind("hassio.nas_backups") == "disk"
+    assert _agent_kind("google_drive.abc") == "remote"
+    assert _agent_kind("cloud.cloud") == "remote"
