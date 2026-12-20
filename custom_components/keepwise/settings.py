@@ -35,6 +35,8 @@ _SETTINGS = vol.Schema(
         vol.Optional("backup_first", default=True): bool,
         vol.Optional("leftover", default=dict): vol.Schema(
             {
+                # No rule picks anything: orphaned data is picked by hand only.
+                vol.Optional("pick_none", default=False): bool,
                 vol.Optional("keep_recent", default=False): bool,
                 vol.Optional("keep_dashboard", default=False): bool,
                 # Leftover entities someone chose to keep: not picked again next time.

@@ -26,7 +26,7 @@ const HA_RAW_DAYS = 10; // Home Assistant's default purge_keep_days
 const LIST_LIMIT = 100; // rows on the leftover page
 const ADD_LIMIT = 60; // rows in the "+ New" dialog
 const JOB_STEPS = ["old_backups", "backup", "delete", "cleanup", "shrink"];
-const ERRORS = ["integrations_failing", "analysis_old", "not_started", "busy", "no_backup", "no_backup_location"];
+const ERRORS = ["analysis_old", "not_started", "busy", "no_backup", "no_backup_location"];
 const EXC_OPTIONS = ["g", "1", "7", "10", "30", "90", "365", "730", "1095", "1825", "3650", "inf"];
 const MAX_LAPS = 6; // extra laps drawn on the ring when the database grows
 const LAP_MS = 550;
@@ -88,6 +88,7 @@ function fromSettings(s) {
     night: s.nightly !== false,
     shrink: s.shrink !== false,
     backupFirst: s.backup_first !== false,
+    loNone: lo.pick_none === true,
     keepRecent: lo.keep_recent === true,
     keepDash: !!lo.keep_dashboard,
     kept: [...(lo.kept || [])],
@@ -103,7 +104,7 @@ function toSettings(d) {
     nightly: d.night,
     shrink: d.shrink,
     backup_first: d.backupFirst,
-    leftover: { keep_recent: d.keepRecent, keep_dashboard: d.keepDash, kept: d.kept.slice(0, 20000) },
+    leftover: { pick_none: d.loNone, keep_recent: d.keepRecent, keep_dashboard: d.keepDash, kept: d.kept.slice(0, 20000) },
     exceptions: d.exc.map((e) => ({ kind: e.kind, id: e.id, raw_days: raw(e.fd), long_term_days: lt(e.lt) })),
   };
 }
@@ -284,7 +285,7 @@ h1{font-size:var(--fs5);font-weight:600;letter-spacing:-.01em}
 .menu a,.menu button{display:flex;align-items:center;gap:8px;text-align:left;border:0;background:transparent;padding:10px 12px;border-radius:10px;font-weight:500;text-decoration:none}
 .menu a:hover,.menu button:hover{background:var(--chip)}
 .menu .ext{opacity:.6;flex:none}
-.menu hr{border:0;border-top:1px solid var(--bd);margin:6px 4px}
+.menu hr{border:0;border-top:1px solid color-mix(in srgb,var(--bd) 72%,var(--bd2));margin:6px 4px}
 .menu .ver{padding:10px 12px;font-size:var(--fs2);color:var(--tx2)}
 .card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:24px}
 .hero{background:var(--hero);padding:28px;display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
@@ -396,6 +397,8 @@ h2{font-size:var(--fs4);font-weight:600}
 .bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--chip);border-radius:14px;padding:10px 14px}
 .bulk .sel{background-color:var(--dlg);min-width:150px}
 .bulk .btn{height:34px;border-radius:17px}
+.bulk .clr{width:28px;height:28px;border-radius:14px;border:0;padding:0;background:transparent;color:var(--tx2);font-size:var(--fs3);display:inline-flex;align-items:center;justify-content:center;margin-left:-6px;transition:background 150ms,color 150ms}
+.bulk .clr:hover{background:var(--dlg);color:var(--tx)}
 .t{border-collapse:separate;border-spacing:0;width:100%}
 .t th,.t td{padding:10px 8px;border-bottom:1px solid var(--bd);font-size:var(--fs3);text-align:left;vertical-align:middle}
 .t thead th{padding:8px;font-size:var(--fs2);font-weight:500;color:var(--tx2)}
@@ -550,7 +553,7 @@ button.chev:hover{background:var(--chip)}
 .wl.warn{color:var(--warnCo)}
 .radio{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--cb);flex:none;transition:box-shadow 150ms}
 .way.on .radio,.orow.on .radio{box-shadow:inset 0 0 0 6px var(--swOn)}
-.adv{width:100%;display:flex;gap:24px;padding-bottom:12px;padding-top:0}
+.adv{width:100%;display:flex;gap:24px;padding-bottom:7px;padding-top:5px}
 .aleft{flex:1;min-width:0;display:flex;flex-direction:column;gap:18px;transition:padding .3s}
 .adv.hints .aleft{padding-bottom:44px}
 .adisk{position:relative;height:50px;margin:23px 0 5px}
@@ -559,7 +562,8 @@ button.chev:hover{background:var(--chip)}
 .ab{position:absolute;z-index:2;top:0;padding:0 1.5px;box-sizing:border-box;transition:left .45s cubic-bezier(.3,.8,.3,1),width .45s cubic-bezier(.3,.8,.3,1),opacity .3s}
 .abi{height:50px;border-radius:10px;background:var(--tone);color:var(--toneTx);display:flex;align-items:center;padding:0 9px;box-sizing:border-box;overflow:hidden;transition:background .25s,color .25s}
 .ab.on .abi{background:var(--toneOn);color:var(--toneOnTx)}
-.ab.tiny .abi,.ab.tiny .abf,.ab.tiny .abd{border-radius:7px}
+.ab.tiny .abi,.ab.tiny .abf,.ab.tiny .abf.sk .abd{border-radius:7px}
+.ab.tiny .abi{padding:0}
 .ab.dash .abi{box-shadow:inset 0 0 0 1.5px transparent;outline:1.5px dashed var(--dash);outline-offset:-1.5px}
 .ab.dash.on .abi{outline-color:var(--dashOn)}
 .abt{display:block;font-size:var(--fs1);line-height:16px;white-space:nowrap;transition:opacity .3s}
@@ -567,7 +571,8 @@ button.chev:hover{background:var(--chip)}
 .abt b{font-weight:600}
 .abf{height:50px;border-radius:10px;background:var(--dbFr);overflow:hidden;display:flex;transition:background .25s}
 .abf.sk{background:transparent}
-.abd{min-width:0;display:flex;gap:2px;border-radius:10px;overflow:hidden}
+.abd{min-width:0;display:flex;gap:2px;overflow:hidden}
+.abf.sk .abd{border-radius:10px}
 .abfd{min-width:4px;background:var(--db);display:flex;align-items:center;padding-left:8px;box-sizing:border-box;color:#FFFFFF;overflow:hidden}
 .ablt{flex:none;width:4px;background:var(--lt)}
 .ablo{min-width:5px;background:var(--lo)}
@@ -918,7 +923,7 @@ class KeepwisePanel extends HTMLElement {
     const d = this._draft;
     if (!s || !d) return false;
     return d.fd !== s.fd || d.lt !== s.lt || !sameExc(d.exc, s.exc) || d.night !== s.night || d.shrink !== s.shrink || d.backupFirst !== s.backupFirst ||
-      d.keepRecent !== s.keepRecent || d.keepDash !== s.keepDash || this._ui.clean;
+      d.loNone !== s.loNone || d.keepRecent !== s.keepRecent || d.keepDash !== s.keepDash || this._ui.clean;
   }
 
   _view() {
@@ -984,7 +989,7 @@ class KeepwisePanel extends HTMLElement {
 
     // Leftover data.
     const now = Date.now() / 1000;
-    const rules = { keep_recent: dr.keepRecent, keep_dashboard: dr.keepDash, kept: dr.kept };
+    const rules = { pick_none: dr.loNone, keep_recent: dr.keepRecent, keep_dashboard: dr.keepDash, kept: dr.kept };
     const base = (u) => leftoverPicked(u, rules, now);
     const isOn = (u) => (u.entity_id in ui.over ? ui.over[u.entity_id] : base(u));
     const del = items.filter(isOn);
@@ -1006,7 +1011,7 @@ class KeepwisePanel extends HTMLElement {
     const nightOn = dr.night || custom;
     const emptyBig = empty >= 1e9 || (file > 0 && empty >= 0.2 * file);
     const shrinkOnly = !changed && emptyBig && shr;
-    const settingsDirty = durs || nightOn !== sv.night || dr.shrink !== sv.shrink || dr.backupFirst !== sv.backupFirst || dr.keepRecent !== sv.keepRecent || dr.keepDash !== sv.keepDash;
+    const settingsDirty = durs || nightOn !== sv.night || dr.shrink !== sv.shrink || dr.backupFirst !== sv.backupFirst || dr.loNone !== sv.loNone || dr.keepRecent !== sv.keepRecent || dr.keepDash !== sv.keepDash;
     const dirty = settingsDirty || ui.clean;
     const preview = changed && size(total) !== size(data);
     const shorter =
@@ -1081,8 +1086,8 @@ class KeepwisePanel extends HTMLElement {
       drag: ui.drag === key, edit: ui.edit === key, idx: stops.indexOf(near), max: stops.length - 1,
     };
     s.tags = [...(value === was ? [t("tag.current")] : []), ...(value === def ? [t("tag.default")] : [])];
-    s.tbg = value === was ? color : "var(--ha)";
-    s.tco = value === was ? "#FFFFFF" : "#171C33";
+    s.tbg = color;
+    s.tco = "#FFFFFF";
     if (v.scan || !v.ready) {
       s.size = "\u00a0";
       s.old = "";
@@ -1349,7 +1354,7 @@ class KeepwisePanel extends HTMLElement {
     };
     let bulk = "";
     if (sel.length) {
-      bulk = `<div class="bulk"><b style="flex:1">${esc(t("exc.selected", { count: sel.length }))}</b>
+      bulk = `<div class="bulk"><button class="clr" data-a="clearSel" aria-label="${esc(t("exc.clear"))}" title="${esc(t("exc.clear"))}">✕</button><b style="flex:1">${esc(t("exc.selected", { count: sel.length }))}</b>
         <select class="sel" data-in="bulkFd" data-value="" aria-label="${esc(t("exc.bulk_full_label"))}">${opts("", true, t("exc.bulk_full"))}</select>
         <select class="sel" data-in="bulkLt" data-value="" aria-label="${esc(t("exc.bulk_long_label"))}">${opts("", true, t("exc.bulk_long"))}</select>
         <button class="btn pri" data-a="removeSel">${esc(t("exc.remove"))}</button></div>`;
@@ -1406,7 +1411,7 @@ class KeepwisePanel extends HTMLElement {
       const note = !leftN ? t("left.note_clean") : t("left.note_off");
       return `<section class="card left" data-key="left">${head}<span class="muted" style="line-height:1.45">${esc(note)}</span></section>`;
     }
-    const all = !dr.keepRecent && !dr.keepDash;
+    const all = !dr.loNone && !dr.keepRecent && !dr.keepDash;
     const row = (on, a, label, text, n) =>
       `<div class="swrow">${this._switch(on, `data-a="${a}" aria-label="${esc(label)}"`)}<span>${esc(text)}</span><span class="muted">${esc(n)}</span></div>`;
     return `<section class="card left on" data-key="left">${head}
@@ -1833,7 +1838,10 @@ class KeepwisePanel extends HTMLElement {
       this._d.steps = p.items.map((x) => x.key);
     } catch (err) {
       ui.job = null;
-      Object.assign(ui, { phase: "fail", failStep: p.items[0]?.key, failText: this._errorText(err) });
+      // A check before the start: show it at the step it belongs to.
+      const at = { analysis_old: "delete", no_backup: "backup", no_backup_location: "backup" }[err?.code];
+      const keys = p.items.map((x) => x.key);
+      Object.assign(ui, { phase: "fail", failStep: keys.includes(at) ? at : keys[0], failText: this._errorText(err) });
     }
     await this._load();
   }
@@ -2139,29 +2147,30 @@ class KeepwisePanel extends HTMLElement {
       case "clean":
         ui.clean = !ui.clean;
         // Switched on: start with all orphaned data; switched off: back to the saved rules.
+        dr.loNone = ui.clean ? false : this._saved.loNone;
         dr.keepRecent = ui.clean ? false : this._saved.keepRecent;
         dr.keepDash = ui.clean ? false : this._saved.keepDash;
         ui.over = {};
         changed();
         break;
-      case "leftAll": {
-        const all = !dr.keepRecent && !dr.keepDash;
-        dr.keepRecent = all;
-        dr.keepDash = all;
+      case "leftAll":
+        // On: every orphaned entity. Off: none, so they can be picked by hand.
+        dr.loNone = !dr.loNone && !dr.keepRecent && !dr.keepDash;
+        dr.keepRecent = false;
+        dr.keepDash = false;
+        ui.over = {};
+        changed();
+        break;
+      case "keepRecent":
+      case "keepDash": {
+        const k = a;
+        dr[k] = !dr[k];
+        // Switching the last "Keep" rule off leaves every switch off, not "All".
+        dr.loNone = !dr.keepRecent && !dr.keepDash;
         ui.over = {};
         changed();
         break;
       }
-      case "keepRecent":
-        dr.keepRecent = !dr.keepRecent;
-        ui.over = {};
-        changed();
-        break;
-      case "keepDash":
-        dr.keepDash = !dr.keepDash;
-        ui.over = {};
-        changed();
-        break;
       case "openList":
         Object.assign(ui, { view: "list", lq: "" });
         this._closePopups();
@@ -2199,6 +2208,9 @@ class KeepwisePanel extends HTMLElement {
       case "backupFirst":
         dr.backupFirst = !dr.backupFirst;
         changed();
+        break;
+      case "clearSel":
+        ui.sel = {};
         break;
       case "removeSel":
         dr.exc = dr.exc.filter((x) => !ui.sel[keyOf(x)]);

@@ -49,7 +49,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .settings import SETTINGS_KEY, SETTINGS_VERSION, default_settings, longest_raw_days, validate_settings
-from .usage import dashboard_entity_ids, energy_statistic_ids, existing_entity_ids, failing_integrations
+from .usage import dashboard_entity_ids, energy_statistic_ids, existing_entity_ids
 
 _LOGGER = logging.getLogger(__name__)
 _FRONTEND_DIR = Path(__file__).parent / "frontend"
@@ -605,10 +605,6 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         local_ids = {b["id"] for b in info["local"]}
         delete_backups = [b for b in msg["delete_backups"] if b in local_ids]
     if msg["leftover_ids"]:
-        if failing := failing_integrations(hass):
-            # Their entities may be missing right now and look unused.
-            connection.send_error(msg["id"], "integrations_failing", ", ".join(failing))
-            return
         if data.analysis is None or time.time() - data.analysis["generated_at"] > ANALYSIS_MAX_AGE:
             connection.send_error(msg["id"], "analysis_old", "The calculation is older than 24 hours")
             return

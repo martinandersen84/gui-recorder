@@ -8,33 +8,18 @@ from pathlib import Path
 import re
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 _LOGGER = logging.getLogger(__name__)
 
-# Config entries in these states may have entities that are missing right now.
-_FAILING_STATES = (
-    ConfigEntryState.SETUP_ERROR,
-    ConfigEntryState.SETUP_RETRY,
-    ConfigEntryState.MIGRATION_ERROR,
-    ConfigEntryState.FAILED_UNLOAD,
-)
-
-
 def existing_entity_ids(hass: HomeAssistant) -> set[str]:
-    """Every entity id Home Assistant knows: current states and the entity registry."""
+    """Every entity id Home Assistant knows: current states and the entity registry.
+
+    The registry keeps the entities of an integration that did not load (for example
+    because its server is switched off), so those never count as orphaned.
+    """
     return set(hass.states.async_entity_ids()) | set(er.async_get(hass).entities.keys())
-
-
-def failing_integrations(hass: HomeAssistant) -> list[str]:
-    """Titles of integrations that did not load; their entities may be missing."""
-    return sorted(
-        entry.title or entry.domain
-        for entry in hass.config_entries.async_entries()
-        if entry.disabled_by is None and entry.state in _FAILING_STATES
-    )
 
 
 def _statistic_ids(value: Any, found: set[str]) -> None:
