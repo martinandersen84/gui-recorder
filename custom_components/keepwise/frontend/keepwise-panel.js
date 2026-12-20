@@ -167,7 +167,7 @@ const CHECK = SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 18).replace('stroke-widt
 const CROSS = SVG('<path d="M6 6l12 12M18 6L6 18"/>', 18).replace('stroke-width="1.7"', 'stroke-width="2.2"');
 const BULB = SVG('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>', 15);
 const DOTS = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="4" cy="10" r="1.9"></circle><circle cx="10" cy="10" r="1.9"></circle><circle cx="16" cy="10" r="1.9"></circle></svg>`;
-const CHEV = `<svg class="chev" aria-hidden="true" width="7" height="11" viewBox="0 0 7 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5l4 4-4 4"/></svg>`;
+const CHEV = `<svg class="lchev" aria-hidden="true" width="7" height="11" viewBox="0 0 7 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5l4 4-4 4"/></svg>`;
 const EXT = `<svg class="ext" aria-hidden="true" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h4v4M12 2L6.5 7.5M10.5 8.5V11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1h2.5"></path></svg>`;
 const MENU_ICON = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>`;
 
@@ -415,7 +415,8 @@ h2{font-size:16px;font-weight:600}
 .cb:disabled{opacity:.4;cursor:not-allowed}
 .link{align-self:flex-start;height:40px;border:0;background:transparent;font-weight:500;padding:0 8px;margin-left:-8px}
 .link:disabled{opacity:.5}
-.link.foot{margin-top:auto}
+.link.foot{margin-top:auto;white-space:nowrap}
+.lchev{display:inline-block;vertical-align:0;margin-left:8px}
 .swrow{display:flex;align-items:center;gap:12px;font-size:15px}
 .swrow>span:nth-child(2){flex:1}
 .rules{display:flex;flex-direction:column;gap:14px}

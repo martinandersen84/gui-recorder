@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.4
+
+- Fixed: the chevron after "View and pick" was large and sat on its own line.
+- README: three new pictures with callouts (history settings, exceptions and cleanup, applying) instead of one screenshot.
+
 ## 0.12.3
 
 - "Connect another disk" opens the storage settings in a new window, with the usual external-link icon.

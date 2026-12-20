@@ -7,15 +7,21 @@ Keepwise is a Home Assistant integration that shows how long Home Assistant keep
 > [!NOTE]
 > **Early version.** Everything below works, but test it on a copy or with a fresh backup first.
 
-![Keepwise](docs/screenshots/dark.png)
+![History settings made simple: the ring shows your database, bars set how long full detail, long-term statistics and orphaned data stay](docs/screenshots/keepwise-history.jpg)
 
 ## What it does
 
 Keepwise is one page with one **Apply** button.
 
 - **How long your database keeps history:** three bars, one each for full detail (every single change), long-term statistics (one value per hour) and orphaned data (history of entities that no longer exist). Drag a handle to change how long data is kept. **Tap a handle to type your own duration**, for example 45 days. Stops go up to 5 and 10 years and forever. Long-term statistics start at 7 days and are never kept shorter than full detail: the two handles pull each other along. Keep in mind that history graphs and the logbook show full detail; further back they only have the hourly long-term values. The ring and the sizes next to the bars show right away what the database will be: a smaller size shows the old one struck through, a larger one shows how much is added.
+
+![Exceptions and a clean house: own durations for single entities or devices, and a card to choose which orphaned data goes](docs/screenshots/keepwise-exceptions.jpg)
+
 - **Exceptions:** keep single entities or devices longer or shorter than the bars.
 - **Orphaned data:** switch on "Clean up" on the third bar and the card "What to clean up" opens: clean up all orphaned data, or keep entities that still had data in the last 30 days or appear on a dashboard. The total shows how many go. "View and pick" lists every entity to pick single ones. Data used by the Energy dashboard is never offered. Entities you deliberately keep are remembered.
+
+![Apply the way that fits: the simple view offers ready-made ways, the advanced view shows the whole disk](docs/screenshots/keepwise-apply.jpg)
+
 - **The bar at the bottom** answers one question: how do you want to apply your new settings? It only offers ways that fit on your disk, as cards: for example "Back up database" or "Back up database, Shrink database", each with the free space afterwards. Only if a backup and a shrink do not fit together, it also offers ways that lose something: without a backup, or deleting all old backups. Nothing happens until you press **Apply** and **Start now**.
 - **Advanced** (button in the bar; back to the simple view in the ⋯ menu) shows your whole disk to scale: the rest, old backups, the new backup, the database, its empty part and the room a shrink needs for a moment. Switch **Delete old backups** (pick which ones), **Database backup first** (on this disk or on another disk) and **Shrink database** yourself. If something does not fit, the part that sticks out is red and a suggestion such as "Delete 6 GB to fit" fixes it with one click.
 - **The window after Apply** lists the steps in the order they run: delete old backups, back up, change history and delete orphaned data, shrink. They tick off one by one. You can close the window; it keeps running and the bar shows the current step. If a step fails, everything after it is skipped; if the backup fails, nothing is deleted.
