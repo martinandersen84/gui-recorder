@@ -35,7 +35,7 @@ _SETTINGS = vol.Schema(
         vol.Optional("backup_first", default=True): bool,
         vol.Optional("leftover", default=dict): vol.Schema(
             {
-                vol.Optional("keep_recent", default=True): bool,
+                vol.Optional("keep_recent", default=False): bool,
                 vol.Optional("keep_dashboard", default=False): bool,
                 # Leftover entities someone chose to keep: not picked again next time.
                 vol.Optional("kept", default=list): vol.All([str], vol.Length(max=20000)),

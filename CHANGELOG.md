@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.13.0
+
+- Advanced view: the free space shows only above Apply, not in the disk bar; every part of the disk is at least 15 px wide; the switches line up with the bottom of Apply.
+- "What to clean up" starts with "All orphaned data" switched on. "View and pick · 1,418 entities ›" with the same hover underline as "Add +". Switching on "Clean up" lights up only the edge of the card, from top to bottom.
+- One switch size and five font sizes across the whole panel.
+- ⋯ menu in groups: nightly cleanup; discard changes and "Set to Home Assistant defaults"; scan again, database details, simple/advanced view; documentation, report a problem, version.
+- "Set history retention" above the bars, "Where do my 27 GB come from?" in the header, "Your database" centred over the ring.
+- Adding exceptions: sort and filter next to the search; new exceptions start at Global, without a duration picker.
+- Window after Apply without a backup: the warning is a step with a checkbox that has to be ticked before starting.
+- README: text and the three pictures mixed by topic.
+
+## 0.12.4
+
+- Fixed: the chevron after "View and pick" was large and sat on its own line.
+- README: three new pictures with callouts (history settings, exceptions and cleanup, applying) instead of one screenshot.
+
+## 0.12.3
+
+- "Connect another disk" opens the storage settings in a new window, with the usual external-link icon.
+- "View and pick" ends with a chevron instead of an arrow.
+- The lists for old backups and for the backup location have a help button in the top right corner and more room around their content.
+
+## 0.12.2
+
+- "Delete old backups" no longer opens the list right away; "Select" opens it.
+- Hovering a switch only highlights its area and its part of the disk. A new backup or the room for a shrink appears on the disk once the switch is on.
+
+## 0.12.1
+
+- Advanced view follows the design more closely: the disk takes three quarters of the width, so what does not fit runs past its edge in red, and the other disk sits next to it.
+- The database block shows long-term statistics and orphaned data as thin stripes; "Free afterwards" marks the room a shrink gives back.
+- Hovering a switch lights up its area and its part of the disk, and shows the part as a preview while the switch is off.
+- The free space sits above Apply on the right; smaller switches, "Select ^" chips and suggestions with a pointer, as in the design.
+
+## 0.12.0
+
+- New bar at the bottom. The simple view offers only the ways that fit on your disk, as cards with the free space afterwards ("Back up database", "Back up database, Shrink database", and only when needed: without a backup, or deleting old backups). The first card is chosen already unless it loses something.
+- Advanced view: the whole disk to scale (rest, old backups, new backup, database, empty part, room a shrink needs), switches for "Delete old backups" (pick which), "Database backup first" (this disk or another disk such as a network storage) and "Shrink database", red overflow and one-click suggestions ("Delete 6 GB to fit").
+- The window after Apply lists the steps in order and ticks them off; it can be closed while it runs. If a step fails, the rest is skipped and "Try again" runs it once more. Without a backup, the button is orange.
+- Old backups on this disk can be deleted before the cleanup; copies in other locations stay.
+- The backup before a cleanup contains Home Assistant with its database only (no apps, no folders).
+- Room estimates: backup 50 % of the database file, shrink up to twice what is left.
+- "Clean up every night", "Discard changes" and the switch back to the simple view moved to the ⋯ menu. At night Keepwise only deletes; it shrinks only when chosen with Apply.
+- Phones: a small bar with the free space, the chosen way and Apply; cards, Advanced and the window open from the bottom.
+- Removing Keepwise puts the recorder settings back into configuration.yaml.
+- README: "Marketplace" instead of HACS, new bar, backups and space.
+
 ## 0.11.0
 
 - "Orphaned data" instead of "Removed entities"; the card is called "What to clean up", with a new help text and "Total data removed".

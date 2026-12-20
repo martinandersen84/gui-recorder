@@ -128,9 +128,13 @@ async def async_cleanup(
 
 
 async def async_repack(hass: HomeAssistant, expected_bytes: int) -> bool:
-    """Ask the recorder to rewrite the file compactly, if there is room for the copy."""
+    """Ask the recorder to rewrite the file compactly, if there is room for the copy.
+
+    SQLite writes a compact copy of the data first and then writes it back through
+    its journal: for a moment that needs up to twice the size of what is left.
+    """
     free = (await hass.async_add_executor_job(shutil.disk_usage, hass.config.config_dir)).free
-    if free < expected_bytes * 1.2:
+    if free < expected_bytes * 2:
         _LOGGER.warning("Keepwise: not enough free space to shrink the database file now")
         return False
     keep_days = recorder_access.keep_days(hass) or 10
