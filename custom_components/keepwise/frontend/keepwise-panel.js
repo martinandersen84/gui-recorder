@@ -238,14 +238,14 @@ const CSS = `
   --swOn:#171C33;--knobOn:#FFFFFF;--knobOff:#FFFFFF;--swOff:#A9B0C6;--swDis:#DDE1EC;--knobDis:#FFFFFF;--spin:#2F6BFF;--barBg:#E8EDFB;--save:#16A34A;--saveTx:#FFFFFF;--saveSh:rgba(22,163,74,.38);--halo:rgba(23,28,51,.08);--pill:#DFE4F2;--pillTx:#171C33;--r:var(--ha-card-border-radius,12px);--bd:#E9ECF4;--chip:#EDF0F7;--inp:#F1F3F9;--ringE:#D5DAE7;--cb:#8E96B0;
   --fdBg:#E6EDFF;--fdCo:#1B4FD1;--ltBg:#FBE6F1;--ltCo:#A3246A;--warnBg:#FDF0DB;--warnCo:#7A4700;--pri:#171C33;--priTx:#FFFFFF;--tipBg:#171C33;--tipTx:#FFFFFF;
   --sh:0 14px 48px rgba(38,50,104,.07);--pop:0 16px 56px rgba(23,28,51,.20);--overlay:rgba(23,28,51,.42);--dark:#171C33;--darkTx:#FFFFFF;
-  --blkBg:#F6F8FD;--blk:#E1E6F2;--blkTx:#5A6179;--blkLit:#C3CDEB;--blkLitTx:#171C33;--blkE:#EDF0F8;--blkDash:rgba(90,97,121,.45);--db:linear-gradient(100deg,#2F6BFF,#4A7DFF);--red:#D64560;--badTx:#C42B47;--goodTx:#13804A;--wayBg:rgba(255,255,255,.55);--wayBd:#D6DCEC;--wayOn:#FFFFFF;--hintBg:#E0E8FF;--hintTx:#1B4FD1;--bd2:#C9CFDF;--orange:#E8962A;--orangeTx:#241401;
+  --blkBg:#F6F8FD;--blk:#E1E6F2;--blkTx:#5A6179;--blkLit:#C3CDEB;--blkLitTx:#171C33;--blkE:#EDF0F8;--blkDash:rgba(90,97,121,.45);--db:linear-gradient(100deg,#2F6BFF,#4A7DFF);--red:#D64560;--badTx:#C42B47;--goodTx:#13804A;--wayBg:rgba(255,255,255,.55);--wayBd:#D6DCEC;--wayOn:#FFFFFF;--hintBg:#E0E8FF;--hintTx:#1B4FD1;--bd2:#C9CFDF;--orange:#E8962A;--orangeTx:#241401;--well:#E4E8F3;--tone:#F8FAFE;--toneTx:#5A6179;--toneOn:#C3CDEB;--toneOnTx:#171C33;--dbFr:#D9E3FF;--dash:rgba(90,97,121,.45);--dashOn:rgba(23,28,51,.8);--redOff:#F5C6CF;--redOn:#D64560;--redTx:#7A1426;--redBd:rgba(196,43,71,.5);--optHot:rgba(98,114,184,.14);--cap:#6B7391;--hintHov:#CFDBFF;--achip:#D5DCEE;
   container:page/inline-size;min-height:100vh;background:var(--page);color:var(--tx);font:400 14px Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .root.dark{--fd:#5F8FFF;--lt:#E56BB0;--lo:#F6B450;--tx:#F3F5FF;--tx2:#AEB6D3;--muted:#7C86AC;--page:#0E1120;--card:linear-gradient(160deg,#242A45 0%,#1A1F35 70%);
   --hero:radial-gradient(70% 130% at 0% 0%,rgba(66,92,196,.62) 0%,rgba(66,92,196,0) 70%),radial-gradient(60% 130% at 100% 100%,rgba(150,62,130,.5) 0%,rgba(150,62,130,0) 70%),#1E2440;
-  --dlg:#2A3150;--barE:rgba(255,255,255,.10);--swOn:#D4D9EC;--knobOn:#1E2440;--knobOff:#7C86AC;--swOff:rgba(255,255,255,.12);--swDis:rgba(255,255,255,.06);--knobDis:#4A5276;--spin:#FFFFFF;--barBg:#2C3560;--save:#2BC46A;--saveTx:#06210F;--saveSh:rgba(43,196,106,.30);--halo:rgba(255,255,255,.10);--pill:rgba(255,255,255,.14);--pillTx:#F3F5FF;--bd:#2F3654;--chip:#343C5E;--inp:#12162A;--ringE:#48517A;--cb:#7C86AC;
+  --dlg:#2A3150;--barE:rgba(255,255,255,.10);--swOn:#D4D9EC;--knobOn:#1E2440;--knobOff:#7C86AC;--swOff:rgba(255,255,255,.12);--swDis:rgba(255,255,255,.06);--knobDis:#4A5276;--spin:#FFFFFF;--barBg:linear-gradient(160deg,#242A45 0%,#1A1F35 70%);--save:#2BC46A;--saveTx:#06210F;--saveSh:rgba(43,196,106,.30);--halo:rgba(255,255,255,.10);--pill:rgba(255,255,255,.14);--pillTx:#F3F5FF;--bd:#2F3654;--chip:#343C5E;--inp:#12162A;--ringE:#48517A;--cb:#7C86AC;
   --fdBg:#2A3B74;--fdCo:#C3D4FF;--ltBg:#57294F;--ltCo:#FFC6E4;--warnBg:#453C3C;--warnCo:#FFD596;--pri:#F3F5FF;--priTx:#171C33;--tipBg:#3A4268;--tipTx:#F3F5FF;
   --sh:0 14px 48px rgba(0,0,0,.22);--pop:0 20px 64px rgba(0,0,0,.5);--overlay:rgba(6,8,18,.66);--dark:#F3F5FF;--darkTx:#171C33;
-  --blkBg:#12162B;--blk:#1E2442;--blkTx:#8C96BD;--blkLit:#4A5790;--blkLitTx:#F3F5FF;--blkE:#18203F;--blkDash:rgba(200,208,238,.34);--db:linear-gradient(100deg,#2F5ED0,#3C6BDC);--red:#B5384C;--badTx:#FF8A97;--goodTx:#6FE0B4;--wayBg:rgba(32,39,74,.5);--wayBd:#313A60;--wayOn:#2B3354;--hintBg:#26346B;--hintTx:#BCD0FF;--bd2:#59628A;--orange:#F6B450;--orangeTx:#241401}
+  --blkBg:#12162B;--blk:#1E2442;--blkTx:#8C96BD;--blkLit:#4A5790;--blkLitTx:#F3F5FF;--blkE:#18203F;--blkDash:rgba(200,208,238,.34);--db:linear-gradient(100deg,#2F5ED0,#3C6BDC);--red:#B5384C;--badTx:#FF8A97;--goodTx:#6FE0B4;--wayBg:rgba(32,39,74,.5);--wayBd:#313A60;--wayOn:#2B3354;--hintBg:#26346B;--hintTx:#BCD0FF;--bd2:#59628A;--orange:#F6B450;--orangeTx:#241401;--well:#0B0E1C;--tone:#171C32;--toneTx:#7F8AB3;--toneOn:#4A5790;--toneOnTx:#F3F5FF;--dbFr:#16214A;--dash:rgba(200,208,238,.34);--dashOn:rgba(243,245,255,.85);--redOff:#74283A;--redOn:#B5384C;--redTx:#F8D3D9;--redBd:rgba(255,200,208,.45);--optHot:rgba(98,114,184,.20);--cap:#7F8AB3;--hintBg:#34406A;--hintTx:#C3D4FF;--hintHov:#42507F;--achip:#343C5E}
 *{box-sizing:border-box}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 b{font-weight:600}
@@ -544,33 +544,70 @@ button.chev:hover{background:var(--chip)}
 .wl.warn{color:var(--warnCo)}
 .radio{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--cb);flex:none;transition:box-shadow 150ms}
 .way.on .radio,.orow.on .radio{box-shadow:inset 0 0 0 6px var(--swOn)}
-.adv{width:100%;display:flex;flex-direction:column;gap:16px}
-.dk{display:flex;flex-direction:column;gap:6px}
-.dkrow{display:flex;gap:14px;align-items:stretch}
-.dkbar{position:relative;flex:1;display:flex;height:50px;border-radius:12px;background:var(--blkBg);padding:3px;overflow:hidden}
-.blk{height:100%;border-radius:8px;display:flex;flex-direction:column;justify-content:center;padding:0 8px;overflow:hidden;font-size:11.5px;line-height:1.3;background:var(--blk);color:var(--blkTx);border-right:3px solid var(--blkBg);background-clip:padding-box;transition:width 450ms cubic-bezier(.22,1,.36,1),background 150ms,opacity 150ms;min-width:0}
-.blk b,.blk i{white-space:nowrap;font-style:normal;font-weight:500;overflow:hidden;text-overflow:ellipsis}
-.blk i{font-weight:400}
-.blk.nt b,.blk.nt i{display:none}
-.blk.db{background:var(--db);color:#FFFFFF}
-.blk.empty{background:var(--blkE)}
-.blk.dash{background:transparent;outline:1.5px dashed var(--blkDash);outline-offset:-4px}
-.blk.ghost{opacity:.55}
-.blk.lit{background:var(--blkLit);color:var(--blkLitTx);opacity:1}
-.blk.dash.lit{background:var(--blkLit)}
-.blk.free{background:transparent;align-items:flex-end;text-align:right}
-.overz{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,var(--red) 0 7px,transparent 7px 12px);opacity:.75;animation:kwpulse 2s ease-in-out infinite;pointer-events:none}
-@keyframes kwpulse{50%{opacity:.4}}
-.extd{width:160px;display:flex;flex-direction:column;gap:4px;font-size:12px}
-.extd .blk{flex:1;border-radius:10px;border:0}
-.arest{display:flex;align-items:flex-start;gap:20px 28px;flex-wrap:wrap}
-.aopts{display:flex;gap:16px 32px;flex-wrap:wrap;flex:1;align-items:flex-start}
-.aopt{display:flex;flex-direction:column;gap:8px}
-.arow{display:flex;align-items:center;gap:10px;font-weight:500;white-space:nowrap}
-.chip{height:30px;border-radius:9px;border:0;background:var(--chip);color:var(--tx);padding:0 10px;font-size:13px;font-weight:500}
+.adv{width:100%;display:flex;gap:24px;padding-bottom:12px;padding-top:0}
+.aleft{flex:1;min-width:0;display:flex;flex-direction:column;gap:18px;transition:padding .3s}
+.adv.hints .aleft{padding-bottom:44px}
+.adisk{position:relative;height:50px;margin:13px 0 5px}
+.awell{position:absolute;left:-5px;top:-5px;height:60px;border-radius:15px;background:var(--well);transition:width .45s cubic-bezier(.3,.8,.3,1)}
+.abcap{position:absolute;left:0;top:-23px;font-size:11px;line-height:14px;color:var(--cap);white-space:nowrap}
+.ab{position:absolute;z-index:2;top:0;padding:0 1.5px;box-sizing:border-box;transition:left .45s cubic-bezier(.3,.8,.3,1),width .45s cubic-bezier(.3,.8,.3,1),opacity .3s}
+.abi{height:50px;border-radius:10px;background:var(--tone);color:var(--toneTx);display:flex;align-items:center;padding:0 9px;box-sizing:border-box;overflow:hidden;transition:background .25s,color .25s}
+.ab.on .abi{background:var(--toneOn);color:var(--toneOnTx)}
+.ab.dash .abi{box-shadow:inset 0 0 0 1.5px transparent;outline:1.5px dashed var(--dash);outline-offset:-1.5px}
+.ab.dash.on .abi{outline-color:var(--dashOn)}
+.abt{display:block;font-size:12px;line-height:16px;white-space:nowrap;transition:opacity .3s}
+.abt>span:first-child{font-weight:500}
+.abt b{font-weight:600}
+.abf{height:50px;border-radius:10px;background:var(--dbFr);overflow:hidden;display:flex;transition:background .25s}
+.abf.sk{background:transparent}
+.abd{min-width:0;display:flex;gap:2px;border-radius:10px;overflow:hidden}
+.abfd{min-width:0;background:var(--db);display:flex;align-items:center;padding-left:8px;box-sizing:border-box;color:#FFFFFF;overflow:hidden}
+.ablt{flex:none;width:4px;background:var(--lt)}
+.ablo{min-width:5px;background:var(--lo)}
+.abgap{flex:none;display:flex;align-items:center;padding:0 8px;box-sizing:border-box;border:1.5px dashed transparent;border-radius:10px;background:var(--dbFr);color:var(--cap);overflow:hidden;transition:background .25s,color .25s,border-color .25s,margin-left .25s}
+.abgap.sk{margin-left:3px;border-color:var(--dash);background:var(--tone)}
+.abgap.on{background:var(--toneOn);color:var(--toneOnTx)}
+.abgap.sk.on{border-color:var(--dashOn)}
+.abfree{position:absolute;top:0;height:50px;display:flex;align-items:center;padding:0 9px;font-size:12px;line-height:16px;white-space:nowrap;text-align:right;color:var(--cap);transition:opacity .3s,right .45s}
+.abrk{position:absolute;top:-23px;height:16px;display:flex;align-items:flex-start;gap:7px;font-size:11px;line-height:14px;white-space:nowrap;color:var(--cap);transition:width .45s cubic-bezier(.3,.8,.3,1),color .25s}
+.abrk.on{color:var(--toneOnTx)}
+.abrk>span{flex:1;height:8px;margin-top:7px;border:solid currentColor;border-width:1px 0 0 1px;border-radius:4px 0 0 0;box-sizing:border-box}
+.abrk>span:last-child{border-width:1px 1px 0 0;border-radius:0 4px 0 0}
+.ared{position:absolute;z-index:8;inset:0;pointer-events:none}
+.abr{isolation:isolate;position:absolute;top:0;height:50px;box-sizing:border-box;border:1.5px dashed transparent;border-radius:10px;background:var(--redOff);color:var(--redTx);display:flex;align-items:center;padding:0 7.5px;overflow:hidden;font-size:12px;line-height:16px;white-space:nowrap;transition:left .45s cubic-bezier(.3,.8,.3,1),width .45s cubic-bezier(.3,.8,.3,1),background .25s}
+.abr>span>span{font-weight:500}
+.abr.dash{border-color:var(--redBd)}
+.abr.on{background:var(--redOn);color:#FFFFFF}
+.abr::after{content:"";position:absolute;inset:-1.5px;z-index:-1;border-radius:inherit;background:var(--red);opacity:0;animation:kwalarm 2s ease-in-out infinite}
+@keyframes kwalarm{50%{opacity:.65}}
+.abx{position:absolute;right:0;top:-5px;height:60px;border-radius:15px;background:var(--well);padding:5px;box-sizing:border-box;transition:opacity .3s}
+.abx .abcap{left:5px;top:-18px}
+.abxi{height:100%;border-radius:10px;background:var(--tone);color:var(--toneTx);display:flex;align-items:center;padding:0 8px;box-sizing:border-box;font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;transition:background .25s,color .25s}
+.abxi>span>span{font-weight:500}
+.abxi.on{background:var(--toneOn);color:var(--toneOnTx)}
+.aopts{position:relative;z-index:20;display:flex;gap:16px 52px;flex-wrap:wrap}
+.aopt{box-sizing:content-box;position:relative;isolation:isolate;width:max-content;display:flex;align-items:center;gap:8px;height:28px;margin:-6px -8px -20px;padding:6px 8px 20px}
+.aglow{position:absolute;z-index:-1;left:0;right:0;top:0;bottom:14px;border-radius:12px;background:var(--optHot);opacity:0;transition:opacity .25s}
+.aopt.tipped .aglow{bottom:-30px}
+.aopt.hot .aglow{opacity:1}
+.arow{position:relative;display:flex;align-items:center;gap:10px;height:28px}
+.alab{font-size:14px;font-weight:500;white-space:nowrap;color:var(--tx2);transition:color .2s}
+.alab.on{color:var(--tx)}
+.sw.sm{width:42px;height:24px;border-radius:12px}
+.sw.sm>span{width:18px;height:18px}
+.chip{height:28px;border-radius:9px;border:0;background:var(--chip);color:var(--tx);padding:0 10px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.chip svg{color:var(--tx2)}
+.adv .chip{background:var(--achip)}
+.tip2{position:absolute;left:0;right:0;top:43px;height:26px;border:0;border-radius:13px;padding:0 8px 0 13px;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:500;white-space:nowrap;color:var(--hintTx);background:var(--hintBg);transition:background .2s}
+.tip2 .tri{position:absolute;left:13px;top:-7px;fill:var(--hintBg);transition:fill .2s}
+.tip2:hover{background:var(--hintHov)}.tip2:hover .tri{fill:var(--hintHov)}
+.tip2 svg:not(.tri){width:15px;height:15px;flex:none}
+.aright{width:124px;flex:none;display:flex;flex-direction:column;position:relative;justify-content:flex-end;margin-bottom:-8px}
+.aright .btn{width:100%;height:44px;justify-content:center}
+.ainfo{position:absolute;right:0;top:13px;height:50px;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;white-space:nowrap}
+.ainfo s{font-size:13px}
+.ainf{font-size:18px;font-weight:500;font-variant-numeric:tabular-nums}
 .hint{display:inline-flex;gap:6px;align-items:center;border:0;background:var(--hintBg);color:var(--hintTx);border-radius:15px;height:30px;padding:0 12px;font-size:13px;font-weight:500;width:max-content}
-.ainfo{display:flex;align-items:center;gap:16px;margin-left:auto}
-.ainfo s{align-self:center}
 .apop{left:0;bottom:calc(100% + 10px);width:360px;max-width:calc(100vw - 40px);padding:18px;display:flex;flex-direction:column;gap:10px;white-space:normal;font-weight:400}
 .orow{display:flex;align-items:center;gap:12px;padding:8px 6px;border:0;background:transparent;text-align:left;width:100%;color:inherit;border-radius:10px}
 .orow .two{flex:1}
@@ -619,13 +656,19 @@ button.chev:hover{background:var(--chip)}
 .sheetdlg .ways{display:flex;flex-direction:column}
 .sheetdlg .cards{grid-template-columns:1fr}
 .sheetdlg .acts.col{flex-direction:row;align-self:stretch;margin-top:16px}
-.sheetdlg .dkrow{flex-direction:column}
-.sheetdlg .extd{width:auto}
-.sheetdlg .blk b,.sheetdlg .blk i{display:none}
-.sheetdlg .aopts{flex-direction:column;gap:14px}
-.sheetdlg .ainfo{width:100%;justify-content:space-between}
+.sheetdlg .adv{flex-direction:column}
+.sheetdlg .abt,.sheetdlg .abfree,.sheetdlg .abr>span,.sheetdlg .abxi>span{display:none}
+.sheetdlg .aopts{flex-direction:column;gap:22px}
+.sheetdlg .adv.hints .aleft{padding-bottom:0}
+.sheetdlg .tip2{position:static;margin-top:10px;width:max-content}
+.sheetdlg .tip2 .tri{display:none}
+.sheetdlg .aopt{height:auto;flex-wrap:wrap;margin:0;padding:0}
+.sheetdlg .aglow{display:none}
+.sheetdlg .arow{flex-wrap:wrap;height:auto}
+.sheetdlg .aright{width:100%;margin:0}
+.sheetdlg .ainfo{position:static;height:auto;align-items:flex-start;margin-bottom:12px}
 .sheetdlg .apop{position:static;width:auto;box-shadow:none;padding:12px 0 0;background:transparent}
-@media (prefers-reduced-motion:reduce){.overz{animation:none}.spin2{animation-duration:3s}.overlay.sheet .dlg{animation:none}.blk{transition:none}}
+@media (prefers-reduced-motion:reduce){.abr::after{animation:none}.ab,.awell{transition:none}.spin2{animation-duration:3s}.overlay.sheet .dlg{animation:none}}
 @container page (max-width:899px){
   .bw{display:none!important}.bn{display:flex!important}
   .bar.bn{padding:12px 12px 12px 20px}
@@ -1548,55 +1591,95 @@ class KeepwisePanel extends HTMLElement {
   _barAdv(v, m, sheet) {
     const ui = this._ui;
     const st = ui.bar;
-    const hot = ui.hot;
+    // The option under the pointer: its part of the disk lights up, and shows as a preview while its switch is off.
+    const hot = v.busy ? null : ui.hot || { del: "del", to: "bk" }[ui.pop] || null;
     const vbk = m.bk || (hot === "bk" && m.changed && m.canBk);
     const vsk = m.sk || (hot === "sk" && m.shr);
     const vin = vbk && st.to === "in";
     const kept = m.oldSum - m.del;
-    const blocks = [];
-    const blk = (k, name, b, cls = "") => { if (b > 0) blocks.push({ k, name, b, cls }); };
-    blk("rest", t("bar.b_rest"), m.rest);
-    blk("del", t("bar.b_old"), kept, m.del ? "" : "");
-    if (vin) blk("bk", t("bar.b_new"), m.bkG, m.bk ? "" : " ghost");
-    const dbNow = vsk ? m.tot : Math.max(m.file, m.tot) - m.gap;
-    blk("db", t("bar.b_db"), dbNow, " db");
-    if (m.gap > 0) blk("sk", t("bar.b_empty"), m.gap, vsk ? " dash" + (m.sk ? "" : " ghost") : " empty");
-    if (vsk) blk("sk", t("bar.b_temp"), 2 * m.c, " dash" + (m.sk ? "" : " ghost"));
-    const used = blocks.reduce((n, x) => n + x.b, 0);
-    const free = Math.max(0, m.SPACE - used);
-    const sc = Math.max(m.SPACE, used);
-    const pc = (b) => `${((Math.max(0, b) / sc) * 100).toFixed(3)}%`;
-    const label = (x) => `${x.name}, ${size(x.b)}`;
-    const nt = (b) => (b / sc < 0.08 ? " nt" : "");
-    const bhtml = blocks.map((x) => `<span class="blk${x.cls}${nt(x.b)}${hot && hot === x.k ? " lit" : ""}" style="width:${pc(x.b)}" title="${esc(label(x))}"><b>${esc(x.name)}</b><i>${esc(size(x.b))}</i></span>`).join("")
-      + (free > 0 ? `<span class="blk free${nt(free)}" style="width:${pc(free)}" title="${esc(`${t("bar.b_free")}, ${size(free)}`)}"><b>${esc(t("bar.b_free"))}</b><i>${esc(size(free))}</i></span>` : "");
-    const over = used > m.SPACE ? `<span class="overz" style="left:${pc(m.SPACE)};width:${pc(sc - m.SPACE)}"></span>` : "";
-    const ext = vbk && st.to !== "in" ? `<div class="extd"><span class="small muted">${esc(t("bar.other_disk"))}</span><span class="blk${m.bk ? "" : " ghost"}${hot === "bk" ? " lit" : ""}"><b>${esc(t("bar.b_new"))}</b><i>${esc(size(m.bkG))}</i></span></div>` : "";
+    const grows = m.tot > m.file;
+    const frame = Math.max(m.file, m.tot);
+    const dbData = grows ? m.tot : m.c;
+    const gap = Math.max(0, frame - dbData);
+    const temp = vsk ? 2 * m.c : 0;
+    const used = m.rest + kept + (vin ? m.bkG : 0) + frame + temp;
+    const vover = Math.max(0, m.fit({ del: m.del, bk: vbk, to: st.to, sk: vsk }).over);
+    // The disk takes 76 % of the width; the rest is room for what runs over, or for the other disk.
+    const W = used > m.SPACE * 1.3 ? (100 * m.SPACE) / used : 76;
+    const p = (g) => (Math.max(0, g) / m.SPACE) * W;
+    const pc = (g) => `${p(g).toFixed(3)}%`;
+    const big = (g) => g / m.SPACE >= 0.07;
+    let x = 0;
+    const slot = (g) => { const at = x; x += g; return at; };
+    const aRest = slot(m.rest), aOld = slot(kept), aNew = slot(vin ? m.bkG : 0), aDb = slot(frame), aTemp = slot(temp);
+    const free = Math.max(0, m.SPACE - x);
+    const blk = (key, at, g, name, sub, cls, on, ghost) =>
+      `<div class="ab${cls}${on ? " on" : ""}" data-key="${key}" style="left:${pc(at)};width:${pc(g)};opacity:${g > 0 ? (ghost ? 0.7 : 1) : 0}"><div class="abi"><span class="abt" style="opacity:${big(g) ? 1 : 0}"><span>${esc(name)}</span><br>${esc(sub)}</span></div></div>`;
+    const lo = Math.min(dbData, v.changed ? v.leftA : v.left);
+    const dbSub = grows ? t("bar.b_grow", { size: size(m.tot) }) : size(dbData);
+    const parts = [
+      blk("a-rest", aRest, m.rest, t("bar.b_rest"), size(m.rest), " rest", false, false),
+      blk("a-old", aOld, kept, t("bar.b_old"), m.del ? `${size(kept)}, ${size(m.del)} ${t("bar.less")}` : size(kept), "", hot === "del", false),
+      blk("a-new", aNew, vin ? m.bkG : 0, t("bar.b_new"), size(m.bkG), "", hot === "bk", !m.bk),
+      `<div class="ab db" data-key="a-db" style="left:${pc(aDb)};width:${pc(frame)}"><div class="abf${vsk ? " sk" : ""}">
+        <span class="abd" style="flex:${dbData} 1 0"><span class="abfd" style="flex:${Math.max(0.1, dbData - lo)} 1 0"><span class="abt" style="opacity:${big(dbData) ? 1 : 0}"><b>${esc(t("bar.b_db"))}</b><br>${esc(dbSub)}</span></span><span class="ablt"></span>${lo > 0 ? `<span class="ablo" style="flex:${lo} 1 0"></span>` : ""}</span>
+        ${gap > 0 ? `<span class="abgap${vsk ? " sk" : ""}${hot === "sk" ? " on" : ""}" style="width:calc(${((gap / frame) * 100).toFixed(2)}% - ${vsk ? 3 : 0}px)"><span class="abt" style="opacity:${big(gap) ? 1 : 0}"><span>${esc(t("bar.b_empty"))}</span><br>${esc(size(gap))}</span></span>` : ""}</div></div>`,
+      blk("a-temp", aTemp, temp, t("bar.b_temp"), size(temp), " dash", hot === "sk", !m.sk),
+      `<div class="abfree" data-key="a-free" style="right:${(100 - W).toFixed(3)}%;opacity:${big(free) ? 1 : 0}"><span>${esc(t("bar.b_free"))}<br>${esc(size(free))}</span></div>`,
+    ];
+    // What runs past the edge of the disk is drawn again in red.
+    const red = [];
+    const redOf = (key, at, g, name, sub, on, dash) => {
+      if (!(g > 0 && at + g > m.SPACE)) return;
+      red.push(`<div class="abr${on ? " on" : ""}${dash ? " dash" : ""}" data-key="${key}" style="left:calc(${pc(at)} + 1.5px);width:calc(${pc(g)} - 3px)"><span><span>${esc(name)}</span><br>${esc(sub)}</span></div>`);
+    };
+    redOf("r-old", aOld, kept, t("bar.b_old"), size(kept), hot === "del", false);
+    redOf("r-new", aNew, vin ? m.bkG : 0, t("bar.b_new"), size(m.bkG), hot === "bk", false);
+    redOf("r-db", aDb, dbData, t("bar.b_db"), dbSub, false, false);
+    redOf("r-gap", aDb + dbData, gap, t("bar.b_empty"), size(gap), hot === "sk", vsk);
+    redOf("r-temp", aTemp, temp, t("bar.b_temp"), size(temp), hot === "sk", true);
+    const dataEnd = m.rest + kept + (vin ? m.bkG : 0) + m.c;
+    const bracket = vsk && !vover && !grows
+      ? `<div class="abrk${hot === "sk" ? " on" : ""}" style="right:${(100 - W).toFixed(3)}%;width:calc(${(W - p(dataEnd)).toFixed(3)}% - 1.5px)"><span></span>${esc(t("bar.free_after"))}<span></span></div>` : "";
+    const ext = vbk && st.to !== "in"
+      ? `<div class="abx" style="width:${Math.max(12, Math.min(20.5, 100 - W - p(vover) - 2)).toFixed(2)}%;opacity:${m.bk ? 1 : 0.7}"><span class="abcap">${esc(t("bar.other_disk"))}</span><div class="abxi${hot === "bk" ? " on" : ""}"><span><span>${esc(t("bar.b_new"))}</span><br>${esc(size(m.bkG))}</span></div></div>` : "";
+    const disk = `<div class="adisk">
+      <div class="awell" style="width:calc(${W.toFixed(3)}% + 10px)"></div>
+      <span class="abcap">${esc(t("bar.disk", { total: size(m.SPACE) }))}</span>${bracket}
+      ${parts.join("")}
+      <div class="ared" style="clip-path:inset(0 0 0 calc(${W.toFixed(3)}% + 5px))">${red.join("")}</div>${ext}</div>`;
+
     const fix = (o) => m.cur.over > 0 && m.fit({ del: m.del, bk: m.bk, to: st.to, sk: m.sk, ...o }).over === 0;
-    const hint = (text, a) => `<button class="hint" data-a="${a}">${BULB}<span>${esc(text)}</span></button>`;
-    const sw = (on, a, label2, dis = false) => this._switch(on, `data-a="${a}" aria-label="${esc(label2)}"`, dis);
+    const hint = (text, a) => `<button class="tip2" data-a="${a}"><svg class="tri" aria-hidden="true" width="16" height="8" viewBox="0 0 16 8"><path d="M0 8L6.6 1.2a2 2 0 0 1 2.8 0L16 8z"/></svg>${BULB}<span>${esc(text)}</span></button>`;
+    const UP = `<svg aria-hidden="true" width="9" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 5l4-4 4 4"/></svg>`;
+    let hints = 0;
+    const opt = (k, on, a, label, dis, after, tip) => {
+      if (tip) hints++;
+      return `<div class="aopt${hot === k ? " hot" : ""}${tip ? " tipped" : ""}" data-hot="${k}" style="${dis ? "opacity:.45" : ""}"><span class="aglow" aria-hidden="true"></span>
+        <span class="arow">${this._switch(on, `data-a="${a}" aria-label="${esc(label)}"`, dis, " sm")}<span class="alab${on ? " on" : ""}">${esc(label)}</span>${tip || ""}</span>${after}</div>`;
+    };
     const opts = [];
-    // Delete old backups
     const delPop = ui.pop === "del" ? this._oldPop(m) : "";
-    opts.push(`<div class="aopt" data-hot="del"><div class="arow">${sw(st.delOn, "delOn", t("bar.o_del"), !m.old.length)}<span class="${m.old.length ? "" : "muted"}">${esc(t("bar.o_del"))}</span>${st.delOn ? `<span class="rel"><button class="chip" data-a="popDel" aria-expanded="${ui.pop === "del"}">${esc(t("bar.select"))} ▾</button>${delPop}</span>` : ""}</div>
-      ${m.oldSum && fix({ del: m.oldSum }) ? hint(t("bar.h_del", { size: size(m.cur.over + m.del) }), "fixDel") : ""}</div>`);
+    opts.push(opt("del", st.delOn, "delOn", t("bar.o_del"), !m.old.length,
+      st.delOn ? `<span class="rel"><button class="chip" data-a="popDel" aria-expanded="${ui.pop === "del"}">${esc(t("bar.select"))}${UP}</button>${delPop}</span>` : "",
+      m.oldSum && fix({ del: m.oldSum }) ? hint(t("bar.h_del", { size: size(m.cur.over + m.del) }), "fixDel") : ""));
     if (m.changed && m.canBk) {
       const toPop = ui.pop === "to" ? this._toPop(m) : "";
-      const toT = st.to === "in" ? t("bar.this_disk") : (m.disks.find((x) => x.id === st.agent) || m.disks[0])?.name || t("bar.other_disk");
-      opts.push(`<div class="aopt" data-hot="bk"><div class="arow">${sw(!!st.bk, "bkOn", t("bar.o_bk"))}<span>${esc(t("bar.o_bk"))}</span>${st.bk ? `<span class="rel"><button class="chip" data-a="popTo" aria-expanded="${ui.pop === "to"}">${esc(toT)} ▾</button>${toPop}</span>` : ""}</div>
-        ${st.bk && st.to === "in" && fix({ to: "out" }) ? hint(t("bar.h_to"), "fixTo") : ""}</div>`);
+      const toT = st.to === "in" ? t("bar.this_disk") : (m.disks.find((d) => d.id === st.agent) || m.disks[0])?.name || t("bar.other_disk");
+      opts.push(opt("bk", !!st.bk, "bkOn", t("bar.o_bk"), false,
+        st.bk ? `<span class="rel"><button class="chip" data-a="popTo" aria-expanded="${ui.pop === "to"}">${esc(toT)}${UP}</button>${toPop}</span>` : "",
+        st.bk && st.to === "in" && fix({ to: "out" }) ? hint(t("bar.h_to"), "fixTo") : ""));
     }
     if (m.shr || st.sk) {
-      opts.push(`<div class="aopt" data-hot="sk"><div class="arow">${sw(!!st.sk, "skOn", t("bar.o_sk"))}<span>${esc(t("bar.o_sk"))}</span>${this._help("shrink", t("bar.o_sk"), true)}</div>
-        ${st.sk && fix({ sk: false }) ? hint(t("bar.h_sk"), "fixSk") : ""}</div>`);
+      opts.push(opt("sk", !!st.sk, "skOn", t("bar.o_sk"), false, this._help("shrink", t("bar.o_sk"), true),
+        st.sk && fix({ sk: false }) ? hint(t("bar.h_sk"), "fixSk") : ""));
     }
     const info = m.cur.over > 0
-      ? `<b class="big bad">${esc(t("bar.over", { size: size(m.cur.over) }))}</b>`
-      : ui.barDone && !v.dirty ? `<b class="big">✓ ${esc(t("bar.done"))}</b>`
-      : m.dirty ? `${Math.abs(m.now - m.cur.free) > 5e7 ? `<s class="small muted">${esc(size(m.now))}</s>` : ""}<b class="big">${esc(t("bar.free", { size: size(m.cur.free) }))}</b>` : "";
-    return `<div class="adv">
-      <div class="dk"><span class="small muted dcap">${esc(t("bar.disk", { total: size(m.SPACE) }))}</span><div class="dkrow"><div class="dkbar">${bhtml}${over}</div>${ext}</div></div>
-      <div class="arest"><div class="aopts">${opts.join("")}</div><div class="ainfo">${info}<button class="btn save lg" data-a="apply" ${m.can ? "" : "disabled"}>${esc(t("bar.apply"))}</button></div></div></div>`;
+      ? `<b class="ainf bad">${esc(t("bar.over", { size: size(m.cur.over) }))}</b>`
+      : ui.barDone && !v.dirty ? `<span class="small good">✓ ${esc(t("bar.done"))}</span><b class="ainf">${esc(t("bar.free", { size: size(v.diskFree) }))}</b>`
+      : m.dirty ? `${Math.abs(m.now - m.cur.free) > 5e7 ? `<s class="small muted">${esc(size(m.now))}</s>` : ""}<b class="ainf">${esc(t("bar.free", { size: size(m.cur.free) }))}</b>` : "";
+    return `<div class="adv${hints ? " hints" : ""}"><div class="aleft">${disk}<div class="aopts">${opts.join("")}</div></div>
+      <div class="aright"><div class="ainfo" role="status">${info}</div><button class="btn save lg" data-a="apply" ${m.can ? "" : "disabled"}>${esc(t("bar.apply"))}</button></div></div>`;
   }
 
   _oldPop(m) {

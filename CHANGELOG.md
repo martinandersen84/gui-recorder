@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.1
+
+- Advanced view follows the design more closely: the disk takes three quarters of the width, so what does not fit runs past its edge in red, and the other disk sits next to it.
+- The database block shows long-term statistics and orphaned data as thin stripes; "Free afterwards" marks the room a shrink gives back.
+- Hovering a switch lights up its area and its part of the disk, and shows the part as a preview while the switch is off.
+- The free space sits above Apply on the right; smaller switches, "Select ^" chips and suggestions with a pointer, as in the design.
+
 ## 0.12.0
 
 - New bar at the bottom. The simple view offers only the ways that fit on your disk, as cards with the free space afterwards ("Back up database", "Back up database, Shrink database", and only when needed: without a backup, or deleting old backups). The first card is chosen already unless it loses something.

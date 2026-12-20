@@ -413,6 +413,9 @@ export const TRANSLATIONS = {
   "win.err_backup": "The backup did not finish. Nothing was deleted.",
   "win.err_room": "Not enough free space on the disk right now.",
   "win.err_delete": "An old backup could not be deleted.",
+  "bar.free_after": "Free afterwards",
+  "bar.less": "less",
+  "bar.b_grow": "{size} over time",
   "win.err_other": "{error}"
  },
  "de": {
@@ -828,6 +831,9 @@ export const TRANSLATIONS = {
   "win.err_backup": "",
   "win.err_room": "",
   "win.err_delete": "",
+  "bar.free_after": "",
+  "bar.less": "",
+  "bar.b_grow": "",
   "win.err_other": ""
  }
 };
