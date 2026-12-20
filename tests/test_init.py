@@ -248,6 +248,8 @@ async def test_take_over_and_apply(recorder_mock, hass: HomeAssistant, hass_ws_c
         await hass.async_block_till_done()
     data = entry.runtime_data
     await data.task
+    # The take-over runs as a background task next to the analysis: wait for it too.
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert data.config_state == "managed"
     assert (config_dir / "configuration.yaml").read_text() == "recorder: !include keepwise_recorder.yaml\n"
 
