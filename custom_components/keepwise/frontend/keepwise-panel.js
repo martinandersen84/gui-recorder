@@ -1591,10 +1591,10 @@ class KeepwisePanel extends HTMLElement {
   _barAdv(v, m, sheet) {
     const ui = this._ui;
     const st = ui.bar;
-    // The option under the pointer: its part of the disk lights up, and shows as a preview while its switch is off.
+    // The option under the pointer lights up with its part of the disk. A part shows only once its switch is on.
     const hot = v.busy ? null : ui.hot || { del: "del", to: "bk" }[ui.pop] || null;
-    const vbk = m.bk || (hot === "bk" && m.changed && m.canBk);
-    const vsk = m.sk || (hot === "sk" && m.shr);
+    const vbk = m.bk;
+    const vsk = m.sk;
     const vin = vbk && st.to === "in";
     const kept = m.oldSum - m.del;
     const grows = m.tot > m.file;
@@ -2236,7 +2236,7 @@ class KeepwisePanel extends HTMLElement {
       case "delOn":
         if (!this._backup?.local?.length) return;
         ui.bar.delOn = !ui.bar.delOn;
-        ui.pop = ui.bar.delOn ? "del" : null;
+        ui.pop = null;
         ui.bar.chosen = true;
         break;
       case "bkOn":

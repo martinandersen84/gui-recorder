@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.2
+
+- "Delete old backups" no longer opens the list right away; "Select" opens it.
+- Hovering a switch only highlights its area and its part of the disk. A new backup or the room for a shrink appears on the disk once the switch is on.
+
 ## 0.12.1
 
 - Advanced view follows the design more closely: the disk takes three quarters of the width, so what does not fit runs past its edge in red, and the other disk sits next to it.
