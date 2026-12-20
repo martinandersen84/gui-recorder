@@ -195,7 +195,7 @@ async def test_diagnostics(recorder_mock, hass: HomeAssistant) -> None:
     from custom_components.keepwise.diagnostics import async_get_config_entry_diagnostics
 
     result = await async_get_config_entry_diagnostics(hass, entry)
-    assert result["version"] == "0.12.4"
+    assert result["version"] == "0.13.0"
     assert "entities" not in result["analysis"] and "unused" not in result["analysis"]
     assert "db_path" not in result["recorder"]
 

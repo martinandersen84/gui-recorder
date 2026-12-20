@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.0
+
+- Advanced view: the free space shows only above Apply, not in the disk bar; every part of the disk is at least 15 px wide; the switches line up with the bottom of Apply.
+- "What to clean up" starts with "All orphaned data" switched on. "View and pick · 1,418 entities ›" with the same hover underline as "Add +". Switching on "Clean up" lights up only the edge of the card, from top to bottom.
+- One switch size and five font sizes across the whole panel.
+- ⋯ menu in groups: nightly cleanup; discard changes and "Set to Home Assistant defaults"; scan again, database details, simple/advanced view; documentation, report a problem, version.
+- "Set history retention" above the bars, "Where do my 27 GB come from?" in the header, "Your database" centred over the ring.
+- Adding exceptions: sort and filter next to the search; new exceptions start at Global, without a duration picker.
+- Window after Apply without a backup: the warning is a step with a checkbox that has to be ticked before starting.
+- README: text and the three pictures mixed by topic.
+
 ## 0.12.4
 
 - Fixed: the chevron after "View and pick" was large and sat on its own line.
