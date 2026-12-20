@@ -167,6 +167,7 @@ const CHECK = SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 18).replace('stroke-widt
 const CROSS = SVG('<path d="M6 6l12 12M18 6L6 18"/>', 18).replace('stroke-width="1.7"', 'stroke-width="2.2"');
 const BULB = SVG('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>', 15);
 const DOTS = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="4" cy="10" r="1.9"></circle><circle cx="10" cy="10" r="1.9"></circle><circle cx="16" cy="10" r="1.9"></circle></svg>`;
+const CHEV = `<svg class="chev" aria-hidden="true" width="7" height="11" viewBox="0 0 7 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5l4 4-4 4"/></svg>`;
 const EXT = `<svg class="ext" aria-hidden="true" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h4v4M12 2L6.5 7.5M10.5 8.5V11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1h2.5"></path></svg>`;
 const MENU_ICON = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>`;
 
@@ -608,7 +609,10 @@ button.chev:hover{background:var(--chip)}
 .ainfo s{font-size:13px}
 .ainf{font-size:18px;font-weight:500;font-variant-numeric:tabular-nums}
 .hint{display:inline-flex;gap:6px;align-items:center;border:0;background:var(--hintBg);color:var(--hintTx);border-radius:15px;height:30px;padding:0 12px;font-size:13px;font-weight:500;width:max-content}
-.apop{left:0;bottom:calc(100% + 10px);width:360px;max-width:calc(100vw - 40px);padding:18px;display:flex;flex-direction:column;gap:10px;white-space:normal;font-weight:400}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.phead .tip{right:0;left:auto}
+.apop .link{display:inline-flex;align-items:center;gap:6px}
+.apop{left:0;bottom:calc(100% + 10px);width:380px;max-width:calc(100vw - 40px);padding:24px;display:flex;flex-direction:column;gap:10px;white-space:normal;font-weight:400}
 .orow{display:flex;align-items:center;gap:12px;padding:8px 6px;border:0;background:transparent;text-align:left;width:100%;color:inherit;border-radius:10px}
 .orow .two{flex:1}
 .orow.tgt:not(:disabled):hover{background:var(--chip)}
@@ -1409,7 +1413,7 @@ class KeepwisePanel extends HTMLElement {
         ${row(dr.keepDash, "keepDash", t("left.dash_label"), t("left.keep_dash"), num(v.dashN))}
       </div>
       <div class="ltotal"><span>${esc(t("left.total"))}</span><span>${esc(num(delN))}</span></div>
-      <button class="link foot" data-a="openList">${esc(t("left.view_pick"))} <span class="cnt">· ${esc(num(leftN))}</span> →</button>
+      <button class="link foot" data-a="openList">${esc(t("left.view_pick"))} <span class="cnt">· ${esc(num(leftN))}</span>${CHEV}</button>
     </section>`;
   }
 
@@ -1690,7 +1694,7 @@ class KeepwisePanel extends HTMLElement {
     const need = f.over > 0 ? t("bar.still_needed", { size: size(f.over) }) : m.changed ? t("bar.fits") : t("bar.free_then", { size: size(f.free) });
     const rows = m.old.map((b) => `<label class="orow"><input class="cb" type="checkbox" data-in="old" data-id="${esc(b.id)}" ${ui.oldOn[b.id] ? "checked" : ""}>
       <span class="two"><span>${esc(this._bkName(b))}</span><span class="small muted">${esc([b.name, b.elsewhere.length ? t("bar.also_on", { names: b.elsewhere.join(", ") }) : ""].filter(Boolean).join(" · "))}</span></span><b>${esc(size(b.bytes))}</b></label>`).join("");
-    return `<div class="pop apop" role="dialog" aria-label="${esc(t("bar.old_title"))}" data-keep><b>${esc(t("bar.old_title"))}</b><span class="small muted">${esc(t("bar.old_text"))}</span>
+    return `<div class="pop apop" role="dialog" aria-label="${esc(t("bar.old_title"))}" data-keep><div class="phead"><b>${esc(t("bar.old_title"))}</b>${this._help("old_backups", t("bar.old_title"))}</div><span class="small muted">${esc(t("bar.old_text"))}</span>
       ${m.old.length > 1 ? `<label class="orow"><input class="cb" type="checkbox" data-in="oldAll" ${all ? "checked" : ""}><span class="two"><span>${esc(t("bar.all"))}</span></span><b>${esc(size(m.oldSum))}</b></label>` : ""}
       <div class="olist">${rows}</div>
       <div class="ofoot"><span>${esc(t("bar.selected", { size: size(sel) }))}</span><span class="${f.over > 0 ? "bad" : "good"}">${esc(need)}</span><button class="btn" data-a="closePop">${esc(t("bar.done_btn"))}</button></div></div>`;
@@ -1703,9 +1707,9 @@ class KeepwisePanel extends HTMLElement {
     const disks = m.disks.length
       ? m.disks.map((x) => row(st.to !== "in" && (st.agent || m.disks[0].id) === x.id, "toDisk", x.id, x.name, t("bar.another_disk"))).join("")
       : row(false, "", "", t("bar.another_disk"), t("bar.another_sub"), true);
-    return `<div class="pop apop" role="dialog" aria-label="${esc(t("bar.to_title"))}" data-keep><b>${esc(t("bar.to_title"))}</b><span class="small muted">${esc(t("bar.to_text"))}</span>
+    return `<div class="pop apop" role="dialog" aria-label="${esc(t("bar.to_title"))}" data-keep><div class="phead"><b>${esc(t("bar.to_title"))}</b>${this._help("backup_to", t("bar.to_title"))}</div><span class="small muted">${esc(t("bar.to_text"))}</span>
       ${row(st.to === "in", "toIn", "", t("bar.this_disk"), t("bar.takes", { size: size(m.bkG) }))}${disks}
-      <a class="link" href="/config/storage" target="_top">${esc(t("bar.connect"))} ↗</a></div>`;
+      <a class="link" href="/config/storage" data-a="openStorage">${esc(t("bar.connect"))}${EXT}<span class="sr">${esc(t("bar.new_window"))}</span></a></div>`;
   }
 
   // ----- The window after Apply -----
@@ -2040,7 +2044,9 @@ class KeepwisePanel extends HTMLElement {
         break;
       case "help": {
         const k = el.dataset.help;
+        const pop = inPopup ? ui.pop : null;
         this._closePopups("help");
+        ui.pop = pop;
         ui.help = ui.help === k && !ui.helpHover ? null : k;
         ui.helpHover = false;
         break;
@@ -2233,6 +2239,10 @@ class KeepwisePanel extends HTMLElement {
         if (w) m.setWay(w);
         break;
       }
+      case "openStorage":
+        e.preventDefault();
+        window.open("/config/storage", "keepwise_storage", "popup=yes,width=1100,height=800");
+        return;
       case "delOn":
         if (!this._backup?.local?.length) return;
         ui.bar.delOn = !ui.bar.delOn;

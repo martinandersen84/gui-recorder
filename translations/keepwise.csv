@@ -435,6 +435,17 @@ Nothing changes until you save.",""
 "win.err_room","Window, failed step","Not enough free space on the disk right now.",""
 "win.err_delete","Window, failed step","An old backup could not be deleted.",""
 "bar.free_after","Advanced, bracket above the disk bar when shrinking","Free afterwards",""
+"bar.new_window","Screen readers, after the link","(opens in a new window)",""
+"help.old_backups","Help bubble in the old backups list","Backups Home Assistant keeps on this disk.
+
+Deleting one here removes only the copy on this disk. Copies in other locations, such as the cloud, stay.
+
+You cannot get a deleted backup back.",""
+"help.backup_to","Help bubble in the backup location list, **bold**","**This disk** is the disk Home Assistant runs on. The backup needs room there.
+
+**Another disk** is a network storage or an extra disk added under Settings → System → Storage. It needs no room here.
+
+Cloud locations do not help: Home Assistant writes the backup to this disk first.",""
 "bar.less","Disk bar block: old backups, '8 GB, 4 GB less'","less",""
 "bar.b_grow","Disk bar block, database that grows","{size} over time",""
 "win.err_other","Window, failed step","{error}",""

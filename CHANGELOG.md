@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.3
+
+- "Connect another disk" opens the storage settings in a new window, with the usual external-link icon.
+- "View and pick" ends with a chevron instead of an arrow.
+- The lists for old backups and for the backup location have a help button in the top right corner and more room around their content.
+
 ## 0.12.2
 
 - "Delete old backups" no longer opens the list right away; "Select" opens it.

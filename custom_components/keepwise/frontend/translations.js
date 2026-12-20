@@ -414,6 +414,9 @@ export const TRANSLATIONS = {
   "win.err_room": "Not enough free space on the disk right now.",
   "win.err_delete": "An old backup could not be deleted.",
   "bar.free_after": "Free afterwards",
+  "bar.new_window": "(opens in a new window)",
+  "help.old_backups": "Backups Home Assistant keeps on this disk.\n\nDeleting one here removes only the copy on this disk. Copies in other locations, such as the cloud, stay.\n\nYou cannot get a deleted backup back.",
+  "help.backup_to": "**This disk** is the disk Home Assistant runs on. The backup needs room there.\n\n**Another disk** is a network storage or an extra disk added under Settings → System → Storage. It needs no room here.\n\nCloud locations do not help: Home Assistant writes the backup to this disk first.",
   "bar.less": "less",
   "bar.b_grow": "{size} over time",
   "win.err_other": "{error}"
@@ -832,6 +835,9 @@ export const TRANSLATIONS = {
   "win.err_room": "",
   "win.err_delete": "",
   "bar.free_after": "",
+  "bar.new_window": "",
+  "help.old_backups": "",
+  "help.backup_to": "",
   "bar.less": "",
   "bar.b_grow": "",
   "win.err_other": ""
