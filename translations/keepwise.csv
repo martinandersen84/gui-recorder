@@ -432,7 +432,7 @@ Nothing changes until you press Apply.",""
 "win.fast_on","Window, under the switch when on","On: Keepwise's own delete. Much faster on large databases.",""
 "help.fast","Help bubble next to Fast delete","Regular delete uses Home Assistant's own function. It deletes in small rounds, which can take hours on a large database.
 
-Fast delete uses Keepwise's own function. It removes the same data in large batches, which is much faster.
+Fast delete uses Keepwise's own function. It goes through the database file once, in order, and removes everything that is due on the way. That is much faster, because the entries of one entity are spread over the whole file.
 
 Without a backup, we recommend the regular delete. The nightly cleanup always uses Home Assistant's own way.",""
 "win.gtk","Window box while it runs","Good to know",""

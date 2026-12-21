@@ -141,6 +141,61 @@ async def test_fast_delete_unused(recorder_mock, hass: HomeAssistant, hass_ws_cl
     assert any(e["x"].startswith("sensor.gone: ") for e in data.events)
 
 
+async def test_fast_delete_history(recorder_mock, hass: HomeAssistant, hass_ws_client) -> None:
+    """Fast delete goes through the file in order and removes only rows older than the duration."""
+    for value in ("1", "2", "3"):
+        hass.states.async_set("sensor.old", value)
+        hass.states.async_set("sensor.new", value)
+    await async_wait_recording_done(hass)
+    db = hass.data["recorder_instance"].db_url.removeprefix("sqlite:///")
+
+    def _backdate() -> None:
+        import sqlite3
+
+        con = sqlite3.connect(db)
+        con.execute(
+            "UPDATE states SET last_updated_ts = last_updated_ts - 40 * 86400 WHERE metadata_id = "
+            "(SELECT metadata_id FROM states_meta WHERE entity_id = 'sensor.old') AND state != '3'"
+        )
+        con.commit()
+        con.close()
+
+    await hass.async_add_executor_job(_backdate)
+
+    entry = MockConfigEntry(domain="keepwise", title="Keepwise")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    data = entry.runtime_data
+    await data.task
+
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 2, "type": "keepwise/save", "settings": {"raw_days": 5, "long_term_days": 0},
+                            "clean_up": True, "fast_delete": True})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    await data.task
+    await async_wait_recording_done(hass)
+
+    def _states() -> dict:
+        import sqlite3
+
+        con = sqlite3.connect(db)
+        rows = {}
+        for entity_id, state in con.execute(
+            "SELECT m.entity_id, s.state FROM states s JOIN states_meta m ON s.metadata_id = m.metadata_id"
+        ):
+            rows.setdefault(entity_id, []).append(state)
+        con.close()
+        return rows
+
+    rows = await hass.async_add_executor_job(_states)
+    assert rows["sensor.old"] == ["3"]  # the two backdated values are gone
+    assert sorted(rows["sensor.new"]) == ["1", "2", "3"]
+    cleanup = next(e for e in data.last_cleanup["log"] if e["step"] == "cleanup")
+    assert cleanup["raw_rows"] == 2 and cleanup["raw_rows_left"] == 0 and cleanup["fast"]
+
+
 async def test_delete_unused(recorder_mock, hass: HomeAssistant, hass_ws_client) -> None:
     hass.states.async_set("sensor.gone", "1")
     hass.states.async_set("sensor.gone", "2")
@@ -246,7 +301,7 @@ async def test_diagnostics(recorder_mock, hass: HomeAssistant) -> None:
     from custom_components.keepwise.diagnostics import async_get_config_entry_diagnostics
 
     result = await async_get_config_entry_diagnostics(hass, entry)
-    assert result["version"] == "0.14.1"
+    assert result["version"] == "0.14.2"
     assert "entities" not in result["analysis"] and "unused" not in result["analysis"]
     assert "db_path" not in result["recorder"]
 

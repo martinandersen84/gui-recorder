@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2
+
+- Fast delete goes through the database file once, in order, and removes everything due on the way (orphaned data in one pass, older history of all durations in one pass). Before, it deleted entity by entity, and because the entries of one entity are spread over the whole file, almost every entry meant another spot on the disk. It also uses a larger SQLite cache while it runs.
+
 ## 0.14.1
 
 - While deleting, the window shows how much data is gone so far (GB with three decimals, estimated from the entries) and a small live log below: which entities lost how many entries (fast delete), or how many entries Home Assistant deleted since the last look.

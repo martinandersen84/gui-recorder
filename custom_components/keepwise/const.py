@@ -15,8 +15,6 @@ STORAGE_VERSION = 1
 DELETE_STALL = 600
 # How often to count the rows that are left (seconds); counting reads the database.
 DELETE_POLL = 20
-# Rows per round of fast delete (one recorder task each).
-FAST_BATCH = 20000
 # Deleting needs a calculation that is at most this old (seconds).
 ANALYSIS_MAX_AGE = 24 * 3600
 

@@ -26,7 +26,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from . import recorder_access
 from .analysis import count_states_before
-from .const import DELETE_POLL, DELETE_STALL, FAST_BATCH
+from .const import DELETE_POLL, DELETE_STALL
 from .settings import effective
 
 _LOGGER = logging.getLogger(__name__)
@@ -167,40 +167,45 @@ async def async_cleanup(
 
     raw_rows = 0
     raw_left = 0
+    if fast and total:
+        # One pass through the file for all groups (see recorder_access.sweep_delete).
+        say("Fast delete: going through the database file in order")
+        cutoffs = {e: cutoff for ids, cutoff, before, _days in groups if before for e in ids}
+        gone = 0
+
+        def _round(result: dict, _share: float) -> None:
+            nonlocal gone
+            gone += result["deleted"]
+            report(max(0, total - gone))
+            progress((1 - lt_share) * min(1.0, gone / total))
+            if result["deleted"]:
+                batch_notes(say, result["per_entity"], max(0, total - gone))
+
+        await recorder_access.sweep_all(hass, cutoffs, _round, max(cutoffs.values(), default=None))
+        raw_rows = gone
+        groups = []
     for ids, cutoff, before, days in groups:
         if not before:
             continue
         say(f"Older than {days:g} days: {len(ids):,} entities, {before:,} entries")
         left = before
-        if fast:
-            gone = 0
-            while True:
-                n, per_entity = await recorder_access.fast_delete_states(hass, ids, cutoff, FAST_BATCH)
-                gone += n
-                left = max(0, before - gone)
-                _show(left, before)
-                batch_notes(say, per_entity, max(0, total - done - gone))
-                if n < FAST_BATCH:
-                    break
-            left = 0
-        else:
-            recorder_access.purge_entities_before(hass, ids, cutoff)
-            await instance.async_block_till_done()
-            say("Home Assistant deletes them now, in its own small rounds")
+        recorder_access.purge_entities_before(hass, ids, cutoff)
+        await instance.async_block_till_done()
+        say("Home Assistant deletes them now, in its own small rounds")
 
-            async def _count(ids=ids, cutoff=cutoff) -> int:
-                return await hass.async_add_executor_job(count_states_before, db_path, ids, cutoff)
+        async def _count(ids=ids, cutoff=cutoff) -> int:
+            return await hass.async_add_executor_job(count_states_before, db_path, ids, cutoff)
 
-            first = await _count()
-            tell = poll_notes(say, first)
+        first = await _count()
+        tell = poll_notes(say, first)
 
-            def _on(x: int, b: int = before, tell: Callable[[int], None] = tell) -> None:
-                _show(x, b)
-                tell(x)
+        def _on(x: int, b: int = before, tell: Callable[[int], None] = tell) -> None:
+            _show(x, b)
+            tell(x)
 
-            left = await wait_while_deleting(_count, first, _on)
-            if left:
-                say(f"No progress for {DELETE_STALL // 60} minutes: {left:,} entries stay for now")
+        left = await wait_while_deleting(_count, first, _on)
+        if left:
+            say(f"No progress for {DELETE_STALL // 60} minutes: {left:,} entries stay for now")
         raw_rows += before - left
         raw_left += left
         done += before

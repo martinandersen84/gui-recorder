@@ -409,7 +409,7 @@ export const TRANSLATIONS = {
   "win.fast": "Fast delete",
   "win.fast_off": "Off: Home Assistant's own delete. Slower, and the safe choice without a backup.",
   "win.fast_on": "On: Keepwise's own delete. Much faster on large databases.",
-  "help.fast": "Regular delete uses Home Assistant's own function. It deletes in small rounds, which can take hours on a large database.\n\nFast delete uses Keepwise's own function. It removes the same data in large batches, which is much faster.\n\nWithout a backup, we recommend the regular delete. The nightly cleanup always uses Home Assistant's own way.",
+  "help.fast": "Regular delete uses Home Assistant's own function. It deletes in small rounds, which can take hours on a large database.\n\nFast delete uses Keepwise's own function. It goes through the database file once, in order, and removes everything that is due on the way. That is much faster, because the entries of one entity are spread over the whole file.\n\nWithout a backup, we recommend the regular delete. The nightly cleanup always uses Home Assistant's own way.",
   "win.gtk": "Good to know",
   "win.gtk_bg": "It runs in the background, so you can leave this page.",
   "win.gtk_notify": "You get a notification when it is done.",

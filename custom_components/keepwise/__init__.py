@@ -13,6 +13,7 @@ import asyncio
 from collections import deque
 from functools import partial
 import logging
+import math
 from pathlib import Path
 import shutil
 import time
@@ -46,7 +47,6 @@ from .cleanup import (
 from .const import (
     ANALYSIS_MAX_AGE,
     DELETE_STALL,
-    FAST_BATCH,
     DOMAIN,
     PANEL_ELEMENT,
     PANEL_ICON,
@@ -319,14 +319,17 @@ async def _async_delete_entities(hass: HomeAssistant, data: KeepwiseData, entity
 
     left = total
     if fast and recorder_access.fast_delete_available():
+        data.note("Fast delete: going through the database file in order")
         gone = 0
-        while True:
-            n, per_entity = await recorder_access.fast_delete_states(hass, entity_ids, None, FAST_BATCH)
-            gone += n
+
+        def _round(result: dict, _share: float) -> None:
+            nonlocal gone
+            gone += result["deleted"]
             _left(max(0, total - gone))
-            batch_notes(data.note, per_entity, max(0, total - gone))
-            if n < FAST_BATCH:
-                break
+            if result["deleted"]:
+                batch_notes(data.note, result["per_entity"], max(0, total - gone))
+
+        await recorder_access.sweep_all(hass, dict.fromkeys(entity_ids, math.inf), _round)
         left = 0
     else:
         await hass.services.async_call(
