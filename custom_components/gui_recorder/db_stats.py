@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 from pathlib import Path
 
-from sqlalchemy import inspect, text
+from sqlalchemy import bindparam, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine.url import make_url
 
@@ -11,6 +12,8 @@ from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
 from .storage import async_save_data
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _get_recorder_instance(hass: HomeAssistant):
@@ -130,6 +133,32 @@ def _db_label(engine: Engine | None, db_url: str | None) -> str:
     if engine is not None and engine.dialect.name == "sqlite":
         return engine.url.database or "home-assistant_v2.db"
     return display_db_url(db_url) or "unknown"
+
+
+def _count_states(engine: Engine, entity_ids: list[str], before: float) -> int:
+    query = text(
+        """
+        SELECT COUNT(*)
+        FROM states s
+        JOIN states_meta sm ON sm.metadata_id = s.metadata_id
+        WHERE sm.entity_id IN :entity_ids AND s.last_updated_ts < :before
+        """
+    ).bindparams(bindparam("entity_ids", expanding=True))
+    with engine.connect() as conn:
+        return int(conn.execute(query, {"entity_ids": entity_ids, "before": before}).scalar() or 0)
+
+
+async def async_count_states(hass: HomeAssistant, entity_ids: list[str], before: float) -> int | None:
+    """Stored states of these entities older than a timestamp, or None if it cannot be told."""
+    instance = _get_recorder_instance(hass)
+    engine: Engine | None = getattr(instance, "engine", None)
+    if engine is None:
+        return None
+    try:
+        return await instance.async_add_executor_job(_count_states, engine, entity_ids, before)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Could not count the remaining states: %s", err)
+        return None
 
 
 async def async_analyze_db(hass: HomeAssistant) -> dict:

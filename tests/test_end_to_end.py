@@ -132,6 +132,39 @@ async def test_purge_excluded_entities_on_a_real_database(hass: HomeAssistant, c
     assert counts["sensor.keep"] == 2
 
 
+async def test_purge_larger_than_one_recorder_batch_reports_final_stats(hass: HomeAssistant, client) -> None:
+    """The recorder purges in batches; the statistics must not be taken after the first one."""
+    get_instance(hass).max_bind_vars = 2
+    await _record(hass, "sensor.noisy", [str(i) for i in range(30)])
+    await _record(hass, "sensor.quiet", ["1", "2"])
+
+    result = await client("purge_entity", entity_id="sensor.noisy")
+    assert "sensor.noisy" not in result["stats"]["entity_counts"]
+    assert result["stats"]["entity_counts"]["sensor.quiet"] == 2
+
+
+async def test_purge_obsolete_entities_on_a_real_database(hass: HomeAssistant, client) -> None:
+    get_instance(hass).max_bind_vars = 2
+    for entity_id in ("sensor.gone_a", "sensor.gone_b", "sensor.keep"):
+        await _record(hass, entity_id, [str(i) for i in range(7)])
+    hass.states.async_remove("sensor.gone_a")
+    hass.states.async_remove("sensor.gone_b")
+    await hass.async_block_till_done()
+    await client("analyze_db")
+    obsolete = [row["entity_id"] for row in (await client("get_tree"))["obsolete"]]
+    assert sorted(obsolete) == ["sensor.gone_a", "sensor.gone_b"]
+
+    # sensor.keep stands for an entity that came back after the panel was loaded.
+    result = await client("purge_obsolete_entities", entity_ids=[*obsolete, "sensor.keep"])
+
+    assert result["purged_entities"] == 2
+    assert result["skipped_entities"] == 1
+    assert "sensor.gone_a" not in result["stats"]["entity_counts"]
+    assert "sensor.gone_b" not in result["stats"]["entity_counts"]
+    assert result["stats"]["entity_counts"]["sensor.keep"] == 7
+    assert (await client("get_tree"))["obsolete"] == []
+
+
 async def test_purge_all_with_repack(hass: HomeAssistant, client) -> None:
     await _record(hass, "sensor.keep", ["1", "2"])
     await client("set_repack_after_manual_purge", repack_after_manual_purge=True)

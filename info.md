@@ -6,7 +6,7 @@ A Home Assistant sidebar panel to manage your `recorder` configuration and datab
 
 - Enable or disable recording per device and per entity with a toggle.
 - Database statistics: total / current / obsolete records, matched exclusions, database size and location.
-- Maintenance actions: purge the database, purge excluded entities (full history), repack, restart HA.
+- Maintenance actions: purge the database, purge excluded entities (full history), purge all obsolete records, repack, restart HA.
 - Detects orphan exclusions (entries that no longer match any entity) and removes them in bulk.
 - Guided migration from a legacy `recorder:` block in `configuration.yaml`.
 

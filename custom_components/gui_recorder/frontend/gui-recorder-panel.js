@@ -25,6 +25,7 @@ class GuiRecorderPanel extends HTMLElement {
     this._analyzing = false;
     this._purgingAll = false;
     this._purgingExcluded = false;
+    this._purgingObsolete = false;
     this._savingGlobal = false;
     this._keepDaysValue = 10;
     this._autoPurgeValue = true;
@@ -160,7 +161,7 @@ class GuiRecorderPanel extends HTMLElement {
   }
 
   _isPurgeBusy() {
-    if (this._purgingAll || this._purgingExcluded || this._data?.repack_in_progress) return true;
+    if (this._purgingAll || this._purgingExcluded || this._purgingObsolete || this._data?.repack_in_progress) return true;
     for (const key of this._pending) {
       if (String(key).startsWith("purge:")) return true;
       if (String(key).startsWith("purge-device:")) return true;
@@ -208,6 +209,13 @@ class GuiRecorderPanel extends HTMLElement {
     return visibleEntities.length ? visibleEntities : device.entities;
   }
 
+  // Entities the device switch must change while the filter hides part of the
+  // device. null means the whole device.
+  _deviceFilteredEntityIds(device) {
+    const visible = this._deviceVisibleEntities(device);
+    return visible.length < device.entities.length ? visible.map((e) => e.entity_id) : null;
+  }
+
   _deviceState(device) {
     const visibleEntities = device.entities.filter((e) => this._entityMatches(e));
     const entities = visibleEntities.length ? visibleEntities : device.entities;
@@ -246,11 +254,14 @@ class GuiRecorderPanel extends HTMLElement {
     }
   }
 
-  async _setDevice(deviceId, recorded) {
+  // entityIds limits the change to those entities of the device; null changes all of them.
+  async _setDevice(deviceId, recorded, entityIds = null) {
     this._pending.add(`device:${deviceId}`);
     this._render();
     try {
-      await this._hass.connection.sendMessagePromise({ type: "gui_recorder/set_device", device_id: deviceId, recorded });
+      await this._hass.connection.sendMessagePromise(entityIds
+        ? { type: "gui_recorder/set_entities_bulk", entity_ids: entityIds, recorded }
+        : { type: "gui_recorder/set_device", device_id: deviceId, recorded });
       this._message = "Changes saved to gui_recorder.yaml. Restart Home Assistant to apply them.";
       await this._load();
     } catch (err) {
@@ -436,6 +447,39 @@ class GuiRecorderPanel extends HTMLElement {
     }
   }
 
+  async _purgeObsolete(entities) {
+    if (!entities.length || this._isPurgeBusy()) return;
+    const count = entities.length;
+    const noun = `obsolete entit${count === 1 ? "y" : "ies"}`;
+    const records = entities.reduce((sum, e) => sum + Number(e.record_count || 0), 0);
+    if (!confirm(`This will permanently delete the full stored history (${this._formatNumber(records)} records) of ${count} ${noun}${this._filter ? " matching the current filter" : ""}. If an integration is failing to load right now, its entities may be listed here too, so check the list first. This cannot be undone. Continue?`)) return;
+    this._purgingObsolete = true;
+    this._message = `Purging the history of ${count} ${noun}…`;
+    this._render();
+    let statsRefreshed = false;
+    let failed = false;
+    try {
+      const result = await this._hass.connection.sendMessagePromise({ type: "gui_recorder/purge_obsolete_entities", entity_ids: entities.map((e) => e.entity_id) });
+      const purged = Number(result?.purged_entities || 0);
+      const skipped = Number(result?.skipped_entities || 0);
+      statsRefreshed = Boolean(result?.stats);
+      this._refreshRecommended = !statsRefreshed;
+      this._message = [
+        `Purge completed for ${purged} obsolete entit${purged === 1 ? "y" : "ies"}.`,
+        skipped ? `${skipped} left alone: they exist again, or their ID is not valid for the recorder.` : "",
+        statsRefreshed ? "Data updated." : "Click “Update data” to refresh the data.",
+      ].filter(Boolean).join(" ");
+    } catch (err) {
+      failed = true;
+      this._message = `Error purging obsolete entities: ${err?.message || err}`;
+    } finally {
+      this._purgingObsolete = false;
+      this._render();
+    }
+    if (failed) return;
+    if (statsRefreshed) this._dataMessage = "Data updated.";
+    await this._load();
+  }
 
   async _purgeEntity(entityId, deviceId = null) {
     if (this._isPurgeBusy()) return;
@@ -476,7 +520,9 @@ class GuiRecorderPanel extends HTMLElement {
     if (this._isPurgeBusy()) return;
     const device = (this._data.devices || []).find((d) => d.device_id === deviceId);
     const deviceName = device?.name || deviceId;
-    if (!confirm(`This will purge the full history for ALL entities of "${deviceName}". This cannot be undone. Continue?`)) return;
+    const shown = device ? this._deviceFilteredEntityIds(device) : null;
+    const hiddenNote = shown ? `, including ${device.entities.length - shown.length} hidden by the current filter` : "";
+    if (!confirm(`This will purge the full history for ALL entities of "${deviceName}"${hiddenNote}. This cannot be undone. Continue?`)) return;
     this._pending.add(`purge-device:${deviceId}`);
     this._message = `Purging history for ${deviceName}…`;
     this._render();
@@ -715,6 +761,9 @@ class GuiRecorderPanel extends HTMLElement {
     const filteredOrphans = (this._data.orphans || []).filter((e) => this._entityMatches(e));
     const visibleDeviceEntityIds = filteredDevices.flatMap((d) => this._deviceVisibleEntities(d).map((e) => e.entity_id));
     const visibleOrphanEntityIds = filteredOrphans.map((e) => e.entity_id);
+    const visibleEntityIds = [...visibleDeviceEntityIds, ...visibleOrphanEntityIds];
+    const visibleRecordedCount = [...filteredDevices.flatMap((d) => this._deviceVisibleEntities(d)), ...filteredOrphans].filter((e) => e.recorded).length;
+    const deviceSwitchScope = new Map(filteredDevices.map((d) => [d.device_id, this._deviceFilteredEntityIds(d)]));
     const filteredObsolete = (this._data.obsolete || []).filter((e) => this._entityMatches(e));
     const filteredUnmatchedExclusions = (this._data.unmatched_exclusions || []).filter((e) => !this._filter || String(e).toLowerCase().includes(this._filter.toLowerCase()));
     const stats = this._data.stats || {};
@@ -919,7 +968,7 @@ class GuiRecorderPanel extends HTMLElement {
             <div class="setting-box">
               <div class="stat-label">Repack after manual purge</div>
               <div>${this._switchMarkup({ checked: this._repackAfterManualPurgeValue, kind: "repack-toggle", entityId: "repack_after_manual_purge", disabled: this._togglingRepack })}${this._togglingRepack ? `<span class="pending-dot" title="Saving"></span>` : ""}</div>
-              <div class="row-note" style="margin-top:8px;">When enabled, the database file is compacted (VACUUM) after <em>Purge DB</em> and <em>Purge excluded entities</em>. This reclaims disk space but can take significantly longer, especially on large databases.</div>
+              <div class="row-note" style="margin-top:8px;">When enabled, the database file is compacted (VACUUM) after <em>Purge DB</em>, <em>Purge excluded entities</em> and <em>Purge all obsolete</em>. This reclaims disk space but can take significantly longer, especially on large databases.</div>
             </div>
             <div class="setting-box">
               <div class="stat-label">Restart Home Assistant</div>
@@ -935,6 +984,13 @@ class GuiRecorderPanel extends HTMLElement {
         <div class="card">
           <h2>Filter</h2>
           <input id="filter" type="search" placeholder="Filter by entity_id, name, domain, or platform" value="${this._escapeHtml(this._filter)}">
+          ${this._filter ? `
+            <div class="actions-cell" style="margin-top:12px;">
+              <div class="subtle">${this._formatNumber(visibleEntityIds.length)} filtered entit${visibleEntityIds.length === 1 ? "y" : "ies"} · ${this._formatNumber(visibleRecordedCount)} recorded</div>
+              <button class="mini-button" id="filtered-select-all" ${!visibleEntityIds.length || this._pending.has("bulk:filtered:select") ? "disabled" : ""}>Enable all filtered</button>
+              <button class="mini-button" id="filtered-deselect-all" ${!visibleEntityIds.length || this._pending.has("bulk:filtered:deselect") ? "disabled" : ""}>Disable all filtered</button>
+            </div>
+          ` : ""}
         </div>
 
         <div class="card">
@@ -949,6 +1005,7 @@ class GuiRecorderPanel extends HTMLElement {
             const state = this._deviceState(device);
             const expanded = this._expanded.has(device.device_id);
             const entities = this._deviceVisibleEntities(device);
+            const switchScope = deviceSwitchScope.get(device.device_id);
             const deviceBusy = this._pending.has(`device:${device.device_id}`);
             const devicePurgeBusy = this._pending.has(`purge-device:${device.device_id}`);
             return `
@@ -962,7 +1019,7 @@ class GuiRecorderPanel extends HTMLElement {
                   <div class="state-pill">${this._escapeHtml(state.label)}</div>
                   <div class="right">${this._formatNumber(device.record_count || 0)}</div>
                   <div class="actions-cell"><button class="mini-button" ${purgeActionBusy || devicePurgeBusy || !device.record_count ? "disabled" : ""} data-purge-device="${this._escapeHtml(device.device_id)}">Purge</button>${devicePurgeBusy ? `<span class="pending-dot" title="Purging"></span>` : ""}</div>
-                  <div>${this._switchMarkup({ checked: state.all, mixed: state.some, disabled: deviceBusy, deviceId: device.device_id, kind: "device" })}${deviceBusy ? `<span class="pending-dot" title="Saving"></span>` : ""}</div>
+                  <div ${switchScope ? `title="Applies only to the ${switchScope.length} of ${device.entities.length} entities matching the filter"` : ""}>${this._switchMarkup({ checked: state.all, mixed: state.some, disabled: deviceBusy, deviceId: device.device_id, kind: "device" })}${deviceBusy ? `<span class="pending-dot" title="Saving"></span>` : ""}</div>
                 </div>
                 ${expanded ? `
                   <div class="device-rows">
@@ -1078,7 +1135,13 @@ class GuiRecorderPanel extends HTMLElement {
         </div>
 
         <div class="card">
-          <div class="orphans-head"><h2>Obsolete / unlinked records</h2><div class="subtle">${filteredObsolete.length}</div></div>
+          <div class="orphans-head">
+            <h2>Obsolete / unlinked records</h2>
+            <div class="actions-cell">
+              <div class="subtle">${filteredObsolete.length}</div>
+              ${filteredObsolete.length ? `<button class="mini-button" id="purge-obsolete" ${purgeActionBusy ? "disabled" : ""}>${this._purgingObsolete ? "Purging…" : this._filter ? "Purge all filtered" : "Purge all obsolete"}</button>` : ""}
+            </div>
+          </div>
           <div class="message">Entities present in the database but not in the current Home Assistant entity registry.</div>
           ${filteredObsolete.length === 0 ? `<div>No obsolete / unlinked records detected.</div>` : `
             <table>
@@ -1144,6 +1207,9 @@ class GuiRecorderPanel extends HTMLElement {
     this.shadowRoot.getElementById("manual-exclusions")?.addEventListener("input", (ev) => { this._manualExclusionsValue = ev.target.value; });
     this.shadowRoot.getElementById("save-manual-exclusions")?.addEventListener("click", () => this._saveManualExclusions());
 
+    this.shadowRoot.getElementById("purge-obsolete")?.addEventListener("click", () => this._purgeObsolete(filteredObsolete));
+    this.shadowRoot.getElementById("filtered-select-all")?.addEventListener("click", () => this._setEntitiesBulk(visibleEntityIds, true, "bulk:filtered:select"));
+    this.shadowRoot.getElementById("filtered-deselect-all")?.addEventListener("click", () => this._setEntitiesBulk(visibleEntityIds, false, "bulk:filtered:deselect"));
     this.shadowRoot.getElementById("devices-select-all")?.addEventListener("click", () => this._setEntitiesBulk(visibleDeviceEntityIds, true, "bulk:devices:select"));
     this.shadowRoot.getElementById("devices-deselect-all")?.addEventListener("click", () => this._setEntitiesBulk(visibleDeviceEntityIds, false, "bulk:devices:deselect"));
     this.shadowRoot.getElementById("orphans-select-all")?.addEventListener("click", () => this._setEntitiesBulk(visibleOrphanEntityIds, true, "bulk:orphans:select"));
@@ -1172,7 +1238,7 @@ class GuiRecorderPanel extends HTMLElement {
       if (el.closest(".switch")?.classList.contains("mixed")) el.indeterminate = true;
       el.addEventListener("change", (ev) => {
         const deviceId = ev.currentTarget.getAttribute("data-device-id");
-        this._setDevice(deviceId, ev.currentTarget.checked);
+        this._setDevice(deviceId, ev.currentTarget.checked, deviceSwitchScope.get(deviceId) || null);
       });
     });
 

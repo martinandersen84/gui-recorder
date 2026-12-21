@@ -3,23 +3,26 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import logging
+import time
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback, valid_entity_id
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entityfilter import generate_filter
 
 from .const import DOMAIN, INTEGRATION_VERSION
-from .db_stats import async_analyze_db
+from .db_stats import async_analyze_db, async_count_states
 from .migration import async_detect_sync_status, async_disable_legacy, async_ensure_gui_enabled, async_import_legacy
 from .storage import async_reload_data, async_save_data
 from .yaml_writer import async_write_yaml, build_filter_blocks, parse_manual_exclusions
 
 _LOGGER = logging.getLogger(__name__)
 _BLOCK_API_WARNED = False
+# Give up waiting for a purge that has not deleted anything for this long.
+_PURGE_STALL_SECONDS = 30
 
 
 def _normalize_entity_id(value: str) -> str:
@@ -53,6 +56,76 @@ async def _wait_recorder_idle(hass: HomeAssistant) -> None:
             _BLOCK_API_WARNED = True
     # Small safety margin for SQLite WAL checkpoint visibility on a fresh read-only connection.
     await asyncio.sleep(0.3)
+
+
+def _known_entity_ids(hass: HomeAssistant) -> set[str]:
+    """Entities that exist right now.
+
+    The registry alone is not enough: an entity without a unique_id (sun.sun, YAML
+    platforms) has a live state but no registry entry.
+    """
+    known = {entry.entity_id for entry in er.async_get(hass).entities.values()}
+    return known | set(hass.states.async_entity_ids())
+
+
+async def _purge_entities(hass: HomeAssistant, entity_ids: list[str]) -> None:
+    """Delete every stored state of these entities, and wait until they are gone.
+
+    The recorder deletes a few thousand rows at a time and queues itself again after
+    each batch, so an idle queue only means that the first batch is done. Counting
+    what is left is the only way to tell when a large purge has really finished.
+    """
+    # Never call the service without targets: its filter would match every entity.
+    if not entity_ids:
+        return
+    # An excluded entity keeps being recorded until Home Assistant restarts: only
+    # wait for the rows that were there when the purge was requested.
+    requested_at = time.time()
+    await hass.services.async_call(
+        "recorder",
+        "purge_entities",
+        {"entity_id": entity_ids, "keep_days": 0},
+        blocking=True,
+    )
+    remaining: int | None = None
+    last_progress = time.monotonic()
+    while True:
+        await _wait_recorder_idle(hass)
+        count = await async_count_states(hass, entity_ids, requested_at)
+        if not count:
+            return
+        if remaining is None or count < remaining:
+            remaining = count
+            last_progress = time.monotonic()
+        elif time.monotonic() - last_progress > _PURGE_STALL_SECONDS:
+            _LOGGER.warning("The recorder stopped purging with %s states left; not waiting any longer", count)
+            return
+
+
+async def _purge_full_history(hass: HomeAssistant, entity_ids: list[str]) -> bool:
+    """Purge these entities and compact the database if the user asked for it.
+
+    That is the "Repack after manual purge" setting. Returns whether it repacked.
+    """
+    if not entity_ids:
+        return False
+    data = hass.data[DOMAIN]["data"]
+    repack = bool(data.get("repack_after_manual_purge", False))
+    data["repack_in_progress"] = repack
+    if repack:
+        await async_save_data(hass, data)
+    try:
+        await _purge_entities(hass, entity_ids)
+        if repack:
+            # purge_entities doesn't support repack; run a no-op purge with very high
+            # keep_days just to trigger the VACUUM.
+            await hass.services.async_call("recorder", "purge", {"keep_days": 36500, "repack": True}, blocking=True)
+            await _wait_recorder_idle(hass)
+    finally:
+        if data.get("repack_in_progress"):
+            data["repack_in_progress"] = False
+            await async_save_data(hass, data)
+    return repack
 
 
 def _normalize_excluded(values) -> list[str]:
@@ -501,11 +574,9 @@ async def ws_remove_exclusion(hass: HomeAssistant, connection: websocket_api.Act
 @websocket_api.async_response
 @websocket_api.websocket_command({vol.Required("type"): "gui_recorder/remove_unmatched_exclusions"})
 async def ws_remove_unmatched_exclusions(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    entity_registry = er.async_get(hass)
     # Same rule as _build_rows: an entity with a live state but no registry entry
     # still exists, so its exclusion is not unmatched and must not be removed here.
-    known_entity_ids = {entry.entity_id for entry in entity_registry.entities.values()}
-    known_entity_ids |= set(hass.states.async_entity_ids())
+    known_entity_ids = _known_entity_ids(hass)
     data = await async_reload_data(hass)
     excluded = _normalize_excluded(data.get("excluded_entities", []))
     removed = sorted(entity_id for entity_id in excluded if entity_id not in known_entity_ids)
@@ -633,44 +704,58 @@ async def ws_purge_all(hass: HomeAssistant, connection: websocket_api.ActiveConn
 @websocket_api.async_response
 @websocket_api.websocket_command({vol.Required("type"): "gui_recorder/purge_excluded_entities"})
 async def ws_purge_excluded_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    data = hass.data[DOMAIN]["data"]
-    entity_ids = sorted(set(data.get("excluded_entities", [])))
-    repack = bool(data.get("repack_after_manual_purge", False)) and bool(entity_ids)
-    data["repack_in_progress"] = bool(repack)
-    if repack:
-        await async_save_data(hass, data)
-    try:
-        if entity_ids:
-            await hass.services.async_call(
-                "recorder",
-                "purge_entities",
-                {"entity_id": entity_ids, "keep_days": 0},
-                blocking=True,
-            )
-            await _wait_recorder_idle(hass)
-        if repack:
-            # purge_entities doesn't support repack; run a no-op purge with very high
-            # keep_days just to trigger the VACUUM.
-            await hass.services.async_call("recorder", "purge", {"keep_days": 36500, "repack": True}, blocking=True)
-            await _wait_recorder_idle(hass)
-    finally:
-        if data.get("repack_in_progress"):
-            data["repack_in_progress"] = False
-            await async_save_data(hass, data)
-    connection.send_result(msg["id"], {"ok": True, "refresh_required": True, "purged_entities": len(entity_ids), "repacked": repack})
+    entity_ids = sorted(set(hass.data[DOMAIN]["data"].get("excluded_entities", [])))
+    repacked = await _purge_full_history(hass, entity_ids)
+    connection.send_result(msg["id"], {"ok": True, "refresh_required": True, "purged_entities": len(entity_ids), "repacked": repacked})
+
+
+@websocket_api.require_admin
+@websocket_api.async_response
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "gui_recorder/purge_obsolete_entities",
+        vol.Required("entity_ids"): [str],
+    }
+)
+async def ws_purge_obsolete_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Delete the history of entities that no longer exist (issue #30).
+
+    The panel sends the list the user saw and confirmed. It may be old by now, so
+    anything that exists again is left alone.
+    """
+    if hass.state is not CoreState.running:
+        connection.send_error(
+            msg["id"],
+            "not_running",
+            "Home Assistant is still starting, and entities that have not loaded yet look obsolete. Try again once it has started.",
+        )
+        return
+    obsolete = {_normalize_entity_id(entity_id) for entity_id in msg["entity_ids"]} - _known_entity_ids(hass)
+    # Old databases can hold ids that are no longer valid. The recorder service
+    # rejects the whole call over a single one of them.
+    entity_ids = sorted(entity_id for entity_id in obsolete if valid_entity_id(entity_id))
+    repacked = await _purge_full_history(hass, entity_ids)
+    # Same rule as ws_purge_entity: no analysis unless auto-update is enabled.
+    auto_update = bool(hass.data[DOMAIN]["data"].get("auto_update_data", True))
+    stats = await async_analyze_db(hass) if auto_update else None
+    connection.send_result(
+        msg["id"],
+        {
+            "ok": True,
+            "refresh_required": True,
+            "purged_entities": len(entity_ids),
+            "skipped_entities": len(set(msg["entity_ids"])) - len(entity_ids),
+            "repacked": repacked,
+            "stats": stats,
+        },
+    )
 
 
 @websocket_api.require_admin
 @websocket_api.async_response
 @websocket_api.websocket_command({vol.Required("type"): "gui_recorder/purge_entity", vol.Required("entity_id"): str})
 async def ws_purge_entity(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    await hass.services.async_call(
-        "recorder",
-        "purge_entities",
-        {"entity_id": [msg["entity_id"]], "keep_days": 0},
-        blocking=True,
-    )
-    await _wait_recorder_idle(hass)
+    await _purge_entities(hass, [msg["entity_id"]])
     # The analysis counts rows for every entity: skip it when the user turned off
     # "Auto-update data after purge" and let the panel flag the data as outdated.
     auto_update = bool(hass.data[DOMAIN]["data"].get("auto_update_data", True))
@@ -684,14 +769,7 @@ async def ws_purge_entity(hass: HomeAssistant, connection: websocket_api.ActiveC
 async def ws_purge_device(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     entity_registry = er.async_get(hass)
     entity_ids = sorted({entry.entity_id for entry in entity_registry.entities.values() if entry.device_id == msg["device_id"]})
-    if entity_ids:
-        await hass.services.async_call(
-            "recorder",
-            "purge_entities",
-            {"entity_id": entity_ids, "keep_days": 0},
-            blocking=True,
-        )
-        await _wait_recorder_idle(hass)
+    await _purge_entities(hass, entity_ids)
     # Same rule as ws_purge_entity: no analysis unless auto-update is enabled.
     auto_update = bool(hass.data[DOMAIN]["data"].get("auto_update_data", True))
     stats = await async_analyze_db(hass) if auto_update else None
@@ -795,6 +873,7 @@ async def async_setup_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_analyze_db)
     websocket_api.async_register_command(hass, ws_purge_all)
     websocket_api.async_register_command(hass, ws_purge_excluded_entities)
+    websocket_api.async_register_command(hass, ws_purge_obsolete_entities)
     websocket_api.async_register_command(hass, ws_purge_entity)
     websocket_api.async_register_command(hass, ws_purge_device)
     websocket_api.async_register_command(hass, ws_restart_homeassistant)

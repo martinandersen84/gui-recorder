@@ -18,6 +18,7 @@ A Home Assistant custom component that adds a sidebar panel to manage your `reco
 - **Maintenance actions**:
   - Purge the database (uses global retention setting).
   - Purge excluded entities (full history, ignores retention).
+  - Purge all obsolete records left behind by entities that no longer exist.
   - Auto-update stats after each purge (optional).
   - Repack after manual purge (optional).
   - Restart Home Assistant.
@@ -57,8 +58,8 @@ GUI Recorder is part of the default HACS catalog — no custom repository needed
 
 After installing and configuring the integration, a **GUI Recorder** panel appears in the sidebar. From there you can:
 
-- Filter entities by `entity_id`, friendly name, domain, or platform.
-- Toggle recording for entire devices or individual entities.
+- Filter entities by `entity_id`, friendly name, domain, or platform, and enable or disable everything that matches at once.
+- Toggle recording for entire devices or individual entities. With a filter active, the device switch only changes the entities that match it.
 - Run database analysis and purges (global, per-device, or per-entity).
 - Import your existing `recorder` config from `configuration.yaml`.
 
