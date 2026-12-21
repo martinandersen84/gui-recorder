@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.0
+
+- Deleting no longer stops after an hour. Keepwise waits as long as rows keep disappearing and gives up only after about 10 minutes without progress.
+- Apply deletes everything first (orphaned data, older history and long-term values) and shrinks only afterwards. If deleting is not complete, shrinking is skipped instead of failing.
+- New "Fast delete" switch in the window (off by default): deletes orphaned data and older history in large batches with Keepwise's own recorder task instead of Home Assistant's slow rounds. The nightly cleanup always uses Home Assistant's own way.
+- Progress is weighted by the amount of data per step, shows two decimals and how many entries are left, and the time left appears only after a few minutes and moves smoothly.
+- Window: "Save settings" no longer mentions purge_keep_days, "Set nightly cleanup" has a gear, delete steps a trash can, the no-backup row has the checkbox on the left and is yellow, and a "Good to know" box explains that it runs in the background.
+- Restart is the last step, highlighted as yours, with "Restart now" and "Later". After the restart Keepwise checks the value and says the settings are active (notification and panel).
+- A status line shows the last nightly cleanup with its result and its log.
+- While scanning, a banner explains what Keepwise is doing, and the ring says "Reading your database…".
+- A failed cleanup is no longer shown as "The scan failed".
+- Without shrink, the window and the log explain that the file keeps its size because SQLite reuses the freed space.
+
 ## 0.13.2
 
 - Fix: Keepwise now takes over the recorder section when `configuration.yaml` also has packages. A top-level `recorder:` after an empty line was mistaken for one inside a package, so purge_keep_days was never set.

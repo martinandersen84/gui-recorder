@@ -10,8 +10,13 @@ STATIC_URL = "/keepwise_static"
 STORAGE_KEY = f"{DOMAIN}.analysis"
 STORAGE_VERSION = 1
 
-# Seconds to wait for the recorder while deleting before calculating again.
-DELETE_TIMEOUT = 3600
+# While Home Assistant deletes, Keepwise waits as long as rows keep going away.
+# It gives up only when nothing changed for this many seconds.
+DELETE_STALL = 600
+# How often to count the rows that are left (seconds); counting reads the database.
+DELETE_POLL = 20
+# Rows per round of fast delete (one recorder task each).
+FAST_BATCH = 20000
 # Deleting needs a calculation that is at most this old (seconds).
 ANALYSIS_MAX_AGE = 24 * 3600
 

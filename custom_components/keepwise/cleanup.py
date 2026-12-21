@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 import logging
 import shutil
 import time
@@ -26,7 +26,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from . import recorder_access
 from .analysis import count_states_before
-from .const import DELETE_TIMEOUT
+from .const import DELETE_POLL, DELETE_STALL, FAST_BATCH
 from .settings import effective
 
 _LOGGER = logging.getLogger(__name__)
@@ -70,65 +70,117 @@ def plan(entity_ids: list[str], settings: dict, groups: dict[str, dict], keep_da
     return dict(raw), dict(long_term)
 
 
+async def wait_while_deleting(count: Callable[[], Awaitable[int]], start: int, on_left: Callable[[int], None]) -> int:
+    """Wait while the recorder deletes in the background. Returns the rows left.
+
+    Keeps waiting as long as rows go away; stops when nothing changed for DELETE_STALL seconds.
+    """
+    left = start
+    changed = time.monotonic()
+    while left:
+        await asyncio.sleep(DELETE_POLL)
+        now_left = await count()
+        if now_left < left:
+            changed = time.monotonic()
+        left = now_left
+        on_left(left)
+        if left and time.monotonic() - changed > DELETE_STALL:
+            _LOGGER.warning("Keepwise: deleting made no progress for %d s, %d rows left", DELETE_STALL, left)
+            break
+    return left
+
+
 async def async_cleanup(
     hass: HomeAssistant,
     settings: dict,
     analysis: dict | None,
     progress: Callable[[float], None],
+    *,
+    fast: bool = False,
+    rows_left: Callable[[int], None] | None = None,
 ) -> dict[str, Any]:
-    """Apply durations once. Returns a summary for the panel."""
+    """Apply durations once, completely. Returns a summary for the panel.
+
+    fast: delete in large rounds inside the recorder (needs the recorder's helpers);
+    otherwise Home Assistant's own purge does it, in its small rounds.
+    """
     started = time.time()
     db_path = recorder_access.sqlite_path(hass)
     if db_path is None:
         raise RuntimeError("not_sqlite")
     keep_days = recorder_access.keep_days(hass) or 10.0
     instance = recorder_access.recorder(hass)
+    fast = fast and recorder_access.fast_delete_available()
+    report = rows_left or (lambda _left: None)
 
     known = set((analysis or {}).get("entities", {})) | set(hass.states.async_entity_ids())
     known |= set(er.async_get(hass).entities)
     raw_plan, lt_plan = plan(sorted(known), settings, entity_groups(hass), keep_days)
-    total_steps = len(raw_plan) + len(lt_plan) or 1
-    done_steps = 0
 
-    raw_rows = 0
-    raw_left = 0
+    # Count first, so the progress is about rows, not about groups.
+    groups = []
     for days, ids in sorted(raw_plan.items()):
         cutoff = started - days * DAY
         before = await hass.async_add_executor_job(count_states_before, db_path, ids, cutoff)
-        if before:
+        groups.append((ids, cutoff, before))
+    total = sum(before for _ids, _cutoff, before in groups)
+    lt_share = 0.1 if lt_plan else 0.0
+    done = 0
+    report(total)
+
+    def _show(left_here: int, before_here: int) -> None:
+        now_done = done + before_here - left_here
+        report(max(0, total - now_done))
+        progress((1 - lt_share) * (now_done / total if total else 1))
+
+    raw_rows = 0
+    raw_left = 0
+    for ids, cutoff, before in groups:
+        if not before:
+            continue
+        left = before
+        if fast:
+            gone = 0
+            while True:
+                n = await recorder_access.fast_delete_states(hass, ids, cutoff, FAST_BATCH)
+                gone += n
+                left = max(0, before - gone)
+                _show(left, before)
+                if n < FAST_BATCH:
+                    break
+            left = 0
+        else:
             recorder_access.purge_entities_before(hass, ids, cutoff)
-            deadline = time.monotonic() + DELETE_TIMEOUT
-            left = before
-            while left and time.monotonic() < deadline:
-                await instance.async_block_till_done()
-                left = await hass.async_add_executor_job(count_states_before, db_path, ids, cutoff)
-                if left:
-                    await asyncio.sleep(2)
-            raw_rows += before - left
-            raw_left += left
-        done_steps += 1
-        progress(done_steps / total_steps)
+            await instance.async_block_till_done()
+
+            async def _count(ids=ids, cutoff=cutoff) -> int:
+                return await hass.async_add_executor_job(count_states_before, db_path, ids, cutoff)
+
+            left = await wait_while_deleting(_count, await _count(), lambda x, b=before: _show(x, b))
+        raw_rows += before - left
+        raw_left += left
+        done += before
+        _show(0, 0)
 
     long_term_rows = 0
-    for days, ids in sorted(lt_plan.items()):
+    for k, (days, ids) in enumerate(sorted(lt_plan.items()), 1):
         long_term_rows += await recorder_access.cut_statistics(hass, ids, started - days * DAY)
-        done_steps += 1
-        progress(done_steps / total_steps)
+        progress(1 - lt_share + lt_share * k / len(lt_plan))
 
     bytes_per_state = (analysis or {}).get("bytes_per_state", 0)
     bytes_per_stat = (analysis or {}).get("bytes_per_stat", 0)
     freed = int(raw_rows * bytes_per_state + long_term_rows * bytes_per_stat)
-    summary = {
+    return {
         "finished_at": time.time(),
         "raw_entities": sum(len(ids) for ids in raw_plan.values()),
         "raw_rows": raw_rows,
-        # Still queued in the recorder when the time limit ran out: deleted in the background.
+        # Still left when deleting stopped making progress.
         "raw_rows_left": raw_left,
         "long_term_entities": sum(len(ids) for ids in lt_plan.values()),
         "long_term_rows": long_term_rows,
+        "fast": fast,
         "freed_bytes": freed,
     }
-    return summary
 
 
 async def async_repack(hass: HomeAssistant, expected_bytes: int) -> bool:

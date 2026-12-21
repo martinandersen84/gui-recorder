@@ -28,6 +28,8 @@ const ADD_LIMIT = 60; // rows in the "+ New" dialog
 const JOB_STEPS = ["old_backups", "backup", "delete", "cleanup", "shrink"];
 // Rough share of the time each step takes, for the progress bar; "after" is the new calculation.
 const STEP_WEIGHT = { old_backups: 1, backup: 4, delete: 3, cleanup: 5, shrink: 4, after: 2 };
+// Relative time per byte, to turn the sizes of a plan into progress shares.
+const PER_BYTE = { delete: 1, fast: 0.25, backup: 0.5, shrink: 0.4 };
 const ERRORS = ["analysis_old", "not_started", "busy", "no_backup", "no_backup_location"];
 const EXC_OPTIONS = ["g", "1", "7", "10", "30", "90", "365", "730", "1095", "1825", "3650", "inf"];
 const MAX_LAPS = 6; // extra laps drawn on the ring when the database grows
@@ -166,6 +168,9 @@ const ICONS = {
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   log: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  restart: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/>',
+  fast: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
 };
 const icon = (k) => SVG(ICONS[k] || "");
 const CHECK = SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 18).replace('stroke-width="1.7"', 'stroke-width="2.2"');
@@ -468,7 +473,22 @@ h2{font-size:var(--fs4);font-weight:600}
 .grp .sep{width:1px;height:36px;background:var(--bd)}
 .warnsub{color:var(--warnCo);font-weight:500}
 .step.ack{cursor:pointer;border-top:1px solid var(--bd);padding-top:14px}
-.step.ack .cb{margin-left:auto;width:22px;height:22px;flex:none}
+.step.ack .cb{width:22px;height:22px;flex:none;margin:0 7px}
+.step.ack .st,.step.ack .small{color:var(--warnCo)}
+.step.todo .sic{background:var(--fd);color:#fff}
+.step.todo.s-now .st{font-weight:600}
+.step.fastl .sw{margin-left:auto}
+.fastt{display:inline-flex;align-items:center;gap:6px}
+.gtk{background:var(--chip);border-radius:var(--r);padding:12px 16px;font-size:var(--fs3);line-height:1.5}
+.gtk ul{margin:4px 0 0;padding-left:18px;color:var(--tx2)}
+.gtk li.warnsub{color:var(--warnCo)}
+.notice.good{background:color-mix(in srgb,var(--goodTx) 16%,transparent);color:var(--tx)}
+.notice.info{background:var(--chip);color:var(--tx);padding:9px 18px;font-size:var(--fs3)}
+.nstat{display:flex;align-items:center;gap:10px;font-size:var(--fs3);color:var(--tx2)}
+.nstat.bad{color:var(--badTx)}
+.nsic{display:flex;width:18px;height:18px}
+.nsic svg{width:18px;height:18px}
+.nstat .lnk{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit}
 .warnic{background:var(--warnBg);color:var(--orange)}
 .dbar .bk{background:repeating-linear-gradient(135deg,#6C97FF 0 3px,transparent 3px 6px)}
 .dbar .bk.short{background:repeating-linear-gradient(135deg,#E5484D 0 3px,transparent 3px 6px)}
@@ -963,14 +983,27 @@ class KeepwisePanel extends HTMLElement {
     if (v.busy) {
       const steps = d.steps || [];
       const blocks = steps.filter((s) => JOB_STEPS.includes(s));
-      const parts = [...blocks, "after"];
-      const total = parts.reduce((n, k) => n + STEP_WEIGHT[k], 0);
-      const i = d.step ? (blocks.includes(d.step) ? blocks.indexOf(d.step) : blocks.length) : 0;
-      const done = parts.slice(0, i).reduce((n, k) => n + STEP_WEIGHT[k], 0) + (d.step ? STEP_WEIGHT[parts[i]] * Math.min(1, v.fraction) : 0);
-      v.jobP = Math.min(0.99, done / total);
-      v.busyW = `${Math.max(2, v.jobP * 100).toFixed(1)}%`;
+      const parts = ["settings", ...blocks, "after"];
+      const w = ui.plan?.w || {};
+      const share = (k) => w[k] ?? (k === "settings" ? 0.5 : STEP_WEIGHT[k]);
+      const total = parts.reduce((n, k) => n + share(k), 0);
+      // The settings are saved before the job starts.
+      const i = d.step ? (blocks.includes(d.step) ? blocks.indexOf(d.step) + 1 : parts.length - 1) : 1;
+      const done = parts.slice(0, i).reduce((n, k) => n + share(k), 0) + (d.step ? share(parts[i]) * Math.min(1, v.fraction) : 0);
+      v.jobP = Math.min(0.9999, done / total);
+      v.busyW = `${Math.max(1, v.jobP * 100).toFixed(2)}%`;
+      const rows = d.rows_left != null && (d.step === "delete" || d.step === "cleanup") ? tn("busy.rows_left", d.rows_left) : "";
+      // Time left: only once there is something to go by, and smoothed so it does not jump around.
       const elapsed = d.running_since && d.now ? d.now - d.running_since : 0;
-      v.jobLeft = v.jobP >= 0.02 && elapsed >= 20 ? tn("scan.left", Math.max(1, Math.ceil((elapsed * (1 - v.jobP)) / v.jobP / 60))) : t("scan.estimating");
+      if (v.jobP >= 0.05 && elapsed >= 120) {
+        if (ui.etaAt !== d.now) {
+          const raw = (elapsed * (1 - v.jobP)) / v.jobP;
+          ui.eta = ui.eta == null ? raw : 0.85 * Math.max(0, ui.eta - (d.now - ui.etaAt)) + 0.15 * raw;
+          ui.etaAt = d.now;
+        }
+        v.jobLeft = tn("scan.left", Math.max(1, Math.ceil(ui.eta / 60)));
+      } else v.jobLeft = t("scan.estimating");
+      v.progT = [`${(v.jobP * 100).toFixed(2)} %`, rows, v.jobLeft].filter(Boolean).join(" · ");
       v.busyT = d.step === "backup" ? t("busy.backup") : t("busy.clean");
       v.busyShort = d.step === "backup" ? t("busy.backup") : t("busy.clean_short");
     }
@@ -1209,10 +1242,10 @@ class KeepwisePanel extends HTMLElement {
     const ui = this._ui;
     const d = this._d;
     const out = [];
+    out.push(this._notices(v));
     out.push(this._hero(v));
     if (v.scan || v.first) out.push(this._storyCard(v));
     if (v.live) {
-      out.push(this._notices(v));
       out.push(`<div class="boxes" data-key="boxes">${this._exceptions(v)}${this._leftoverCard(v)}</div>`);
       out.push(this._bar(v));
     } else if (!v.ready && !d.running) {
@@ -1256,7 +1289,7 @@ class KeepwisePanel extends HTMLElement {
     const inner = v.inner || ring([], 90, 1);
     // While scanning, a faint highlight circles the ring so it never looks stuck.
     const spin = scanning && d.running ? `<div class="spin" aria-hidden="true"></div>` : "";
-    const ringHtml = `<div class="ringtitle"><span>${esc(t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260"><g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g><g>${circles(v.laps || [], 116)}</g>${lapTag}</svg>${spin}
+    const ringHtml = `<div class="ringtitle"><span>${esc(v.scan ? t("ring.reading") : t("ring.title"))}</span>${this._help("db", t("ring.title"))}</div><div class="ring" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 260 260"><g opacity="${v.outerOp ?? 1}">${circles(outer, 116)}</g><g>${circles(inner, 90)}</g><g>${circles(v.laps || [], 116)}</g>${lapTag}</svg>${spin}
       <div class="ringmid"><span class="big">${esc(big)}</span><span class="sub">${esc(sub)}</span></div></div>`;
     const storyBtn = v.ready && !v.scan ? `<button class="pill m" data-a="story"><span>${esc(t("header.story", { size: v.fileT }))}</span></button>` : "";
     const ringCol = `<div class="ringcol">${ringHtml}${scanInfo}${storyBtn}${v.tooBig ? `<span class="warnchip">${esc(t("toofull"))}</span>` : ""}</div>`;
@@ -1357,10 +1390,25 @@ class KeepwisePanel extends HTMLElement {
     if (d.config?.state === "manual" && d.required_keep_days) {
       out.push(`<div class="notice" data-key="n-manual"><span>${esc(t("config.manual", { reason: d.config.reason || "", days: d.required_keep_days, current: d.recorder?.keep_days ?? "–" }))}</span></div>`);
     } else if ((ui.restart || d.restart_needed) && d.required_keep_days && !v.busy) {
-      out.push(`<div class="notice" data-key="n-restart"><span>${esc(t("restart.text", { duration: dur(d.required_keep_days) }))}</span><button class="btn pri" data-a="restart">${esc(t("restart.now"))}</button></div>`);
+      out.push(`<div class="notice" data-key="n-restart"><span>${esc(t("restart.text"))}</span><button class="btn pri" data-a="restart">${esc(t("restart.now"))}</button></div>`);
+    } else if (d.settings_active_at && !d.restart_needed) {
+      let seen = 0;
+      try {
+        seen = Number(localStorage.getItem("keepwise-active-seen") || 0);
+      } catch (_e) {
+        /* private mode */
+      }
+      if (seen < d.settings_active_at) out.push(`<div class="notice good" data-key="n-active"><span>${esc(t("restart.active"))}</span><button class="btn" data-a="activeOk">${esc(t("notice.ok"))}</button></div>`);
     }
+    if (v.scan) out.push(`<div class="notice info" data-key="n-scan"><span>${esc(t("scan.banner"))}</span></div>`);
     if (ui.error) out.push(`<div class="notice" data-key="n-err"><span>${esc(ui.error)}</span><button class="btn" data-a="dismiss">${esc(t("notice.ok"))}</button></div>`);
     else if (d.error && !d.running) out.push(`<div class="notice" data-key="n-derr"><span>${esc(t("error.failed", { error: d.error }))}</span></div>`);
+    const night = d.last_nightly;
+    if (night && !v.scan) {
+      const when = new Date(night.finished_at * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+      const res = night.error ? t("night.status_bad", { error: this._jobError(String(night.error)) }) : t("night.status_ok");
+      out.push(`<div class="nstat${night.error ? " bad" : ""}" data-key="n-night"><span class="nsic">${icon(night.error ? "warn" : "gear")}</span><span>${esc(t("night.status", { when }))} · ${esc(res)}</span><button class="lnk" data-a="nightLog">${esc(t("bar.log"))}</button></div>`);
+    }
     return out.join("");
   }
 
@@ -1569,7 +1617,7 @@ class KeepwisePanel extends HTMLElement {
       const w = this._winSteps(v);
       const nowStep = w.steps.find((s) => s.now) || w.steps[w.steps.length - 1];
       const pct = Math.round((v.jobP || 0) * 100);
-      return `<div class="calm run"><span class="spin2 big" aria-hidden="true"></span><div class="two grow"><b>${esc(nowStep ? nowStep.t : t("busy.clean_short"))}</b><span class="small muted">${esc(t("bar.step_of", { n: Math.min(w.at + 1, w.steps.length), total: w.steps.length }))} · ${esc(`${pct} % · ${v.jobLeft || ""}`)}</span></div>
+      return `<div class="calm run"><span class="spin2 big" aria-hidden="true"></span><div class="two grow"><b>${esc(nowStep ? nowStep.t : t("busy.clean_short"))}</b><span class="small muted">${esc(t("bar.step_of", { n: Math.min(w.at + 1, w.steps.length), total: w.steps.length }))} · ${esc(v.progT || "")}</span></div>
         <div class="acts"><button class="btn lg" data-a="winShow">${esc(t("bar.show"))}</button></div>
         <div class="bprog"><div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${v.busyW}"></span></div><span class="small muted">${esc(t("busy.notify"))}</span></div></div>`;
     }
@@ -1618,7 +1666,7 @@ class KeepwisePanel extends HTMLElement {
     if (v.busy) {
       const w = this._winSteps(v);
       const nowStep = w.steps.find((s) => s.now) || w.steps[w.steps.length - 1];
-      return `<div class="mini"><span class="spin2" aria-hidden="true"></span><div class="two grow"><b>${esc(nowStep ? nowStep.t : "")}</b><span class="small muted">${esc(`${Math.round((v.jobP || 0) * 100)} % · ${v.jobLeft || ""}`)}</span></div><button class="btn" data-a="winShow">${esc(t("bar.show"))}</button><div class="pbar thin"><span style="width:${v.busyW}"></span></div></div>`;
+      return `<div class="mini"><span class="spin2" aria-hidden="true"></span><div class="two grow"><b>${esc(nowStep ? nowStep.t : "")}</b><span class="small muted">${esc(v.progT || "")}</span></div><button class="btn" data-a="winShow">${esc(t("bar.show"))}</button><div class="pbar thin"><span style="width:${v.busyW}"></span></div></div>`;
     }
     const lines = m.picked >= 0 || m.own ? this._wayLines(m, { bk: m.bk, to: ui.bar.to, sk: m.sk }, m.gone.map((b) => this._bkName(b))).map((x) => x[1]) : [];
     const head = m.dead ? t("bar.over", { size: size(m.deadOver) }) : ui.barDone && !v.dirty ? `✓ ${t("bar.done")}` : t("bar.free", { size: size(m.cur.free) });
@@ -1762,16 +1810,39 @@ class KeepwisePanel extends HTMLElement {
     const sv = this._saved;
     const items = [{ key: "settings", ic: "set", t: t("win.settings"), d: t("win.settings_d") }];
     const n = m.gone.length;
-    if (n) items.push({ key: "old_backups", ic: "old", t: n === 1 ? t("win.del_one") : n === m.old.length && n > 1 ? t("win.del_all", { count: n }) : t("win.del_n", { count: n }), d: n < 4 ? m.gone.map((b) => this._bkName(b)).join(", ") : `${this._bkName(m.gone[n - 1])} – ${this._bkName(m.gone[0])}` });
+    if (n) items.push({ key: "old_backups", ic: "trash", t: n === 1 ? t("win.del_one") : n === m.old.length && n > 1 ? t("win.del_all", { count: n }) : t("win.del_n", { count: n }), d: n < 4 ? m.gone.map((b) => this._bkName(b)).join(", ") : `${this._bkName(m.gone[n - 1])} – ${this._bkName(m.gone[0])}` });
     if (m.bk) items.push({ key: "backup", ic: ui.bar.to === "in" ? "copy" : "nas", t: t("win.backup"), d: ui.bar.to === "in" ? t("win.backup_here", { size: size(m.bkG) }) : t("win.backup_other", { size: size(m.bkG), name: (m.disks.find((x) => x.id === m.agent) || {}).name || t("bar.another_disk") }) });
     if (v.wipe) items.push({ key: "delete", ic: "trash", t: t("win.left"), d: t("win.left_d", { count: num(v.del.length), size: size(v.cut) }) });
     if (v.durs) {
       const say = dr.fd !== sv.fd ? t("win.fd", { from: dur(sv.fd), to: dur(dr.fd) }) : dr.lt !== sv.lt ? t("win.lt", { from: dur(sv.lt), to: dur(dr.lt) }) : t("win.exc");
-      items.push({ key: "cleanup", ic: "clean", t: v.shorter ? t("win.shorter") : t("win.longer"), d: say });
+      items.push({ key: "cleanup", ic: v.shorter ? "trash" : "clean", t: v.shorter ? t("win.shorter") : t("win.longer"), d: say });
     }
     if (m.sk) items.push({ key: "shrink", ic: "shr", t: t("win.shrink"), d: t("win.shrink_d", { from: size(m.file), to: size(m.c) }) });
-    return { items, free: m.cur.free, grows: m.tot > m.file + 5e8, night: v.custom, naked: m.loses && !m.bk && m.canBk, gone: n,
+    // Home Assistant keeps full detail as long as the longest duration; a change only counts after a restart.
+    const longest = Math.max(dr.fd, ...dr.exc.map((e) => (e.fd === "g" ? dr.fd : e.fd === "inf" ? INF : Number(e.fd))));
+    const need = Math.max(1, Math.ceil((longest === INF ? RAW_FOREVER : longest) - 1e-9));
+    const kd = this._d.recorder?.keep_days;
+    const restart = kd != null && Math.round(kd) !== need && this._d.config?.state !== "manual";
+    const deletes = !!v.wipe || !!(v.durs && v.shorter);
+    return { items, free: m.cur.free, grows: m.tot > m.file + 5e8, night: v.custom, naked: m.loses && !m.bk && m.canBk, gone: n, restart, deletes,
+      sizes: { old: n, backup: m.bk ? m.bkG : 0, delete: v.wipe ? v.cut : 0, cleanup: v.durs && v.shorter ? (v.freedFull || 0) + (v.freedLt || 0) : 0, shrink: m.sk ? m.c : 0 },
       send: { backup_to: m.agent, delete_backups: m.gone.map((b) => b.id), shrink: m.sk } };
+  }
+
+  /** Progress shares from the sizes in the plan: settings 5 %, 1 % per old backup, the rest by size. */
+  _weights(p, fast) {
+    const z = p.sizes || {};
+    const del = fast ? PER_BYTE.fast : PER_BYTE.delete;
+    const w = { backup: (z.backup || 0) * PER_BYTE.backup, delete: (z.delete || 0) * del, cleanup: (z.cleanup || 0) * del, shrink: (z.shrink || 0) * PER_BYTE.shrink };
+    const work = Object.values(w).reduce((a, b) => a + b, 0) || 1;
+    w.after = 0.04 * work;
+    const rest = Math.max(0.5, 1 - 0.05 - 0.01 * (z.old || 0));
+    for (const k of Object.keys(w)) w[k] = (w[k] / (work * 1.04)) * rest;
+    // A step that has nothing to measure still gets a small share.
+    for (const k of ["backup", "delete", "cleanup", "shrink"]) if (!w[k]) w[k] = 0.02;
+    w.settings = 0.05;
+    w.old_backups = 0.01 * (z.old || 0);
+    return w;
   }
 
   /** Steps with their state: in the window, and in the bar while it runs. */
@@ -1804,17 +1875,21 @@ class KeepwisePanel extends HTMLElement {
     const d = this._d;
     const days = d.required_keep_days;
     if (d.config?.state === "manual") return t("win.settings_manual", { days: dur(days || 10) });
-    if (this._ui.restart || d.restart_needed) return t("win.settings_restart", { days: dur(days || 10) });
-    return t("win.settings_ok", { days: dur(days || 10) });
+    return t("win.settings_saved");
   }
 
   _settingsWarn() {
+    return this._d.config?.state === "manual";
+  }
+
+  /** Whether Home Assistant still has to restart to use the saved settings. */
+  _needsRestart() {
     const d = this._d;
-    return d.config?.state === "manual" || !!(this._ui.restart || d.restart_needed);
+    return d.config?.state !== "manual" && !!(this._ui.restart || d.restart_needed);
   }
 
   _planFromJob() {
-    const names = { old_backups: ["old", t("win.del_some")], backup: ["copy", t("win.backup")], delete: ["trash", t("win.left")], cleanup: ["clean", t("win.shorter")], shrink: ["shr", t("win.shrink")] };
+    const names = { old_backups: ["trash", t("win.del_some")], backup: ["copy", t("win.backup")], delete: ["trash", t("win.left")], cleanup: ["trash", t("win.shorter")], shrink: ["shr", t("win.shrink")] };
     const items = [{ key: "settings", ic: "set", t: t("win.settings"), d: "" },
       ...(this._d.steps || []).filter((s) => JOB_STEPS.includes(s)).map((s) => ({ key: s, ic: names[s][0], t: names[s][1], d: "" }))];
     return { items, free: null, night: false, naked: false, gone: 0, send: {} };
@@ -1836,20 +1911,31 @@ class KeepwisePanel extends HTMLElement {
     const freeT = phase === "fail" ? "" : phase === "done" ? `<b>${esc(t("bar.free", { size: size(freeNow) }))}</b>`
       : p.free == null ? "" : `<b>${esc(t("bar.free", { size: size(p.free) }))}</b> ${esc(p.grows ? t("win.over_time") : t("win.afterwards"))}`;
     const steps = phase === "done" ? "" : w.steps.map((s) => `<div class="step s-${s.state}${s.warn ? " s-warn" : ""}"><span class="sic">${icon(s.ic)}</span><span class="two"><span class="st">${esc(s.t)}</span><span class="small">${esc(s.d)}</span></span><span class="smark">${s.state === "ok" ? CHECK : s.state === "now" ? '<span class="spin2"></span>' : s.state === "bad" ? CROSS : ""}</span></div>`).join("");
-    const prog = phase === "run" && v.busyW ? `<div class="wprog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((v.jobP || 0) * 100)}"><div class="pbar"><span style="width:${v.busyW}"></span></div><span class="small muted">${esc(`${Math.round((v.jobP || 0) * 100)} % · ${v.jobLeft}`)}</span></div>` : "";
-    const night = p.night && phase !== "fail" ? `<div class="step s-plain nightl"><span class="sic">${icon("moon")}</span><span class="two"><span class="st">${esc(t("win.night", { time: d.nightly_at || "04:30" }))}</span><span class="small">${esc(phase === "done" ? t("win.night_next") : t("win.night_d"))}</span></span></div>` : "";
+    const prog = phase === "run" && v.busyW ? `<div class="wprog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((v.jobP || 0) * 100)}"><div class="pbar"><span style="width:${v.busyW}"></span></div><span class="small muted">${esc(v.progT || "")}</span></div>` : "";
+    const row = (cls, ic, title2, sub, mark = "") => `<div class="step ${cls}"><span class="sic">${icon(ic)}</span><span class="two"><span class="st">${esc(title2)}</span><span class="small">${esc(sub)}</span></span><span class="smark">${mark}</span></div>`;
+    const nightSet = phase !== "ask";
+    const night = p.night && phase !== "fail" ? row(nightSet ? "s-ok" : "s-plain", "gear", t("win.night", { time: d.nightly_at || "04:30" }), phase === "done" ? t("win.night_next") : t("win.night_d"), nightSet ? CHECK : "") : "";
+    // Restart: the last step, and the user's own.
+    const restartOn = phase === "ask" ? p.restart : phase !== "fail" && (this._needsRestart() || (phase === "run" && p.restart));
+    const restart = restartOn ? row(`todo${phase === "done" ? " s-now" : phase === "run" ? " s-wait" : " s-plain"}`, "restart", t("win.restart"), phase === "done" ? t("win.restart_now_d") : t("win.restart_d")) : "";
     const ack = phase === "ask" && p.naked
-      ? `<label class="step s-plain ack"><span class="sic warnic">${icon("warn")}</span><span class="two"><span class="st">${esc(t("win.ack_t"))}</span><span class="small">${esc(t("win.ack_d"))}</span></span><input class="cb" type="checkbox" data-in="ack" ${ui.ack ? "checked" : ""}></label>` : "";
+      ? `<label class="step s-plain ack"><input class="cb" type="checkbox" data-in="ack" ${ui.ack ? "checked" : ""}><span class="sic warnic">${icon("warn")}</span><span class="two"><span class="st">${esc(t("win.ack_t"))}</span><span class="small">${esc(t("win.ack_d"))}</span></span></label>` : "";
+    const fast = phase === "ask" && p.deletes
+      ? `<div class="step s-plain fastl"><span class="sic">${icon("fast")}</span><span class="two"><span class="st fastt">${esc(t("win.fast"))}${this._help("fast", t("win.fast"))}</span><span class="small">${esc(ui.fast ? t("win.fast_on") : t("win.fast_off"))}</span></span>${this._switch(!!ui.fast, `data-a="fastOn" aria-label="${esc(t("win.fast"))}"`)}</div>` : "";
+    const gtk = phase === "run" ? `<div class="gtk"><b>${esc(t("win.gtk"))}</b><ul><li>${esc(t("win.gtk_bg"))}</li><li>${esc(t("win.gtk_notify"))}</li><li>${esc(t("win.gtk_back"))}</li><li class="warnsub">${esc(t("win.gtk_restart"))}</li></ul></div>` : "";
     const firstFail = phase === "fail" && w.at === 0;
-    const note = phase === "ask" ? (p.naked ? "" : p.gone ? t("win.gone") : "") : phase === "run" ? t("win.keeps") : phase === "fail" ? (firstFail ? t("win.nothing") : t("win.rest_skipped")) : "";
+    const reuse = phase === "done" && d.last_cleanup && !d.last_cleanup.shrunk && (d.last_cleanup.freed_bytes || 0) >= 5e5;
+    const note = phase === "ask" ? (p.naked ? "" : p.gone ? t("win.gone") : "") : phase === "fail" ? (firstFail ? t("win.nothing") : t("win.rest_skipped")) : reuse ? t("win.reuse") : "";
     const goT = phase === "fail" ? t("win.retry") : p.naked ? t("win.go_naked") : t("win.go");
     const hasGo = phase === "ask" || (phase === "fail" && ui.plan);
-    const left = phase === "ask" ? t("win.cancel") : t("win.close");
-    const logBtn = (phase === "done" || phase === "fail") && d.last_cleanup?.log ? `<button class="btn lg out" data-a="logOpen">${esc(t("bar.log"))}</button>` : "";
+    const restartBtn = phase === "done" && restart;
+    const left = phase === "ask" ? t("win.cancel") : restartBtn ? t("win.later") : t("win.close");
+    const logBtn = (phase === "done" || phase === "fail") && d.last_cleanup?.log && ui.plan?.items?.some((x) => x.key !== "settings") ? `<button class="btn lg out" data-a="logOpen">${esc(t("bar.log"))}</button>` : "";
+    const after = night || restart ? `<div class="steps${phase === "done" ? "" : " sepl"}">${night}${restart}</div>` : "";
     return `<div class="dlg win" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-keep>
       <div class="whead"><h2 class="${phase === "fail" ? "bad" : ""}">${phase === "done" ? `<span class="okc">${CHECK}</span>` : ""}${esc(title)}</h2><span class="wfree">${freeT}</span></div>
-      ${steps || ack ? `<div class="steps">${steps}${ack}</div>` : ""}${prog}${night ? `<div class="steps sepl">${night}</div>` : ""}
-      <div class="wfoot"><span class="small ${phase === "ask" && p.naked ? "warnsub" : "muted"}">${esc(note)}</span><span class="wbtns">${logBtn}<button class="btn lg out" data-a="winClose">${esc(left)}</button>${hasGo ? `<button class="btn lg ${p.naked && phase === "ask" ? "orange" : "save"}" data-a="winGo" ${phase === "ask" && p.naked && !ui.ack ? "disabled" : ""}>${esc(goT)}</button>` : ""}</span></div></div>`;
+      ${steps || ack ? `<div class="steps">${steps}${ack}</div>` : ""}${prog}${fast ? `<div class="steps sepl">${fast}</div>` : ""}${after}${gtk}
+      <div class="wfoot"><span class="small ${phase === "ask" && p.naked ? "warnsub" : "muted"}">${esc(note)}</span><span class="wbtns">${logBtn}<button class="btn lg out" data-a="winClose">${esc(left)}</button>${hasGo ? `<button class="btn lg ${p.naked && phase === "ask" ? "orange" : "save"}" data-a="winGo" ${phase === "ask" && p.naked && !ui.ack ? "disabled" : ""}>${esc(goT)}</button>` : ""}${restartBtn ? `<button class="btn lg pri" data-a="restart">${esc(t("restart.now"))}</button>` : ""}</span></div></div>`;
   }
 
   async _go() {
@@ -1879,9 +1965,11 @@ class KeepwisePanel extends HTMLElement {
       return;
     }
     ui.job = { started: Date.now() / 1000 };
+    p.w = this._weights(p, !!ui.fast);
+    Object.assign(ui, { eta: null, etaAt: null });
     this._render();
     try {
-      const r = await this._hass.callWS({ type: "keepwise/save", settings: toSettings(dr), clean_up: true, leftover_ids: ids, ...p.send });
+      const r = await this._hass.callWS({ type: "keepwise/save", settings: toSettings(dr), clean_up: true, leftover_ids: ids, fast_delete: !!ui.fast, ...p.send });
       this._saved = fromSettings(r.settings);
       this._draft = structuredClone(this._saved);
       Object.assign(ui, { restart: !!r.restart_needed, clean: false, over: {}, view: "home" });
@@ -2052,7 +2140,7 @@ class KeepwisePanel extends HTMLElement {
 
   /** What the last cleanup did, step by step. */
   _logDialog() {
-    const last = this._d.last_cleanup;
+    const last = this._ui.logOf === "nightly" ? this._d.last_nightly : this._d.last_cleanup;
     const date = (ts) => new Date(ts * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
     const ic = { settings: "set", old_backups: "old", backup: "copy", delete: "trash", cleanup: "clean", shrink: "shr" };
     const line = (e) => {
@@ -2079,7 +2167,7 @@ class KeepwisePanel extends HTMLElement {
         sub = t("log.cleanup_d", { rows: num(e.raw_rows || 0), count: num(e.raw_entities || 0), lt: num(e.long_term_rows || 0) }) + (e.raw_rows_left ? ` · ${t("log.left", { rows: num(e.raw_rows_left) })}` : "");
       } else if (e.step === "shrink") {
         title = e.ok ? t("log.shrink") : t("log.shrink_skipped");
-        sub = e.ok ? "" : t("win.err_room");
+        sub = e.ok ? "" : e.skipped === "not_done" ? t("log.not_done") : t("win.err_room");
       }
       const state = !e.ok && e.error ? "bad" : e.ok ? "ok" : "skip";
       return `<div class="step s-${state === "ok" ? "ok" : state === "bad" ? "bad" : "wait"}"><span class="sic">${icon(ic[e.step] || "log")}</span><span class="two"><span class="st">${esc(title)}</span><span class="small">${esc(sub)}</span></span><span class="smark">${state === "ok" ? CHECK : state === "bad" ? CROSS : ""}</span></div>`;
@@ -2089,7 +2177,7 @@ class KeepwisePanel extends HTMLElement {
     const result = !last ? "" : last.error ? t("bar.failed") : (last.freed_bytes || 0) >= 1e8 ? t("log.freed", { size: size(last.freed_bytes) }) : t("bar.done");
     return `<div class="dlg win" role="dialog" aria-modal="true" aria-label="${esc(t("log.title"))}" data-keep>
       <div class="whead"><h2>${esc(t("log.title"))}</h2><span class="wfree"><b class="${last?.error ? "bad" : ""}">${esc(result)}</b></span></div>
-      <span class="small muted">${esc(when)}</span>${body}
+      <span class="small muted">${esc(when)}</span>${body}${last && !last.error && !last.shrunk && (last.freed_bytes || 0) >= 5e5 ? `<span class="small muted">${esc(t("win.reuse"))}</span>` : ""}
       <div class="wfoot"><span class="small muted"></span><span class="wbtns"><button class="btn lg pri" data-a="close">${esc(t("win.close"))}</button></span></div></div>`;
   }
 
@@ -2330,7 +2418,7 @@ class KeepwisePanel extends HTMLElement {
         const m = this._barModel(v);
         if (!m.can) return;
         this._closePopups();
-        Object.assign(ui, { plan: this._plan(v, m), phase: "ask", modal: "apply", pop: null, ack: false });
+        Object.assign(ui, { plan: this._plan(v, m), phase: "ask", modal: "apply", pop: null, ack: false, fast: false });
         break;
       }
       case "winGo":
@@ -2345,7 +2433,7 @@ class KeepwisePanel extends HTMLElement {
         ui.modal = "apply";
         break;
       case "logOpen":
-        Object.assign(ui, { modal: "log", menu: false });
+        Object.assign(ui, { modal: "log", logOf: null, menu: false });
         break;
       case "sheetOpen":
         ui.modal = "sheet";
@@ -2423,8 +2511,21 @@ class KeepwisePanel extends HTMLElement {
         ui.bar.sk = false;
         break;
       case "restart":
-        ui.restart = false;
+        Object.assign(ui, { restart: false, modal: null, plan: null, phase: null, restarting: true });
         this._hass.callService("homeassistant", "restart");
+        break;
+      case "fastOn":
+        ui.fast = !ui.fast;
+        break;
+      case "activeOk":
+        try {
+          localStorage.setItem("keepwise-active-seen", String(this._d.settings_active_at || 0));
+        } catch (_e) {
+          /* private mode */
+        }
+        break;
+      case "nightLog":
+        Object.assign(ui, { modal: "log", logOf: "nightly", menu: false });
         break;
       case "dismiss":
         ui.error = "";
