@@ -137,6 +137,8 @@ async def test_fast_delete_unused(recorder_mock, hass: HomeAssistant, hass_ws_cl
     assert rows.get("sensor.kept", 0) >= 1
     log = data.last_cleanup["log"]
     assert log[1]["step"] == "delete" and log[1]["rows_left"] == 0 and log[1]["ok"]
+    # The live log named the entity and what it deleted.
+    assert any(e["x"].startswith("sensor.gone: ") for e in data.events)
 
 
 async def test_delete_unused(recorder_mock, hass: HomeAssistant, hass_ws_client) -> None:
@@ -244,7 +246,7 @@ async def test_diagnostics(recorder_mock, hass: HomeAssistant) -> None:
     from custom_components.keepwise.diagnostics import async_get_config_entry_diagnostics
 
     result = await async_get_config_entry_diagnostics(hass, entry)
-    assert result["version"] == "0.14.0"
+    assert result["version"] == "0.14.1"
     assert "entities" not in result["analysis"] and "unused" not in result["analysis"]
     assert "db_path" not in result["recorder"]
 

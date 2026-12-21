@@ -452,6 +452,7 @@ Without a backup, we recommend the regular delete. The nightly cleanup always us
 "busy.notify","Bar while a cleanup runs","You can close this page. You get a notification when it is done.",""
 "busy.rows_left_one","Progress line while deleting","{count} entry left",""
 "busy.rows_left_other","Progress line while deleting","{count} entries left",""
+"busy.gb_done","Progress line while deleting (estimate, GB with 3 decimals)","{done} of {total} GB deleted",""
 "bar.log","Button that opens the log of the last cleanup","Show log",""
 "bar.failed","Bar after a failed cleanup","Cleanup failed",""
 "menu.log","Menu item","Last cleanup log",""

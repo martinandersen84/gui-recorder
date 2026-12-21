@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+
+- While deleting, the window shows how much data is gone so far (GB with three decimals, estimated from the entries) and a small live log below: which entities lost how many entries (fast delete), or how many entries Home Assistant deleted since the last look.
+
 ## 0.14.0
 
 - Deleting no longer stops after an hour. Keepwise waits as long as rows keep disappearing and gives up only after about 10 minutes without progress.

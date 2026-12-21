@@ -70,6 +70,31 @@ def plan(entity_ids: list[str], settings: dict, groups: dict[str, dict], keep_da
     return dict(raw), dict(long_term)
 
 
+def batch_notes(note: Callable[[str], None], per_entity: dict[str, int], left: int) -> None:
+    """Log lines for one round of fast delete: the entities with the most rows, then what is left."""
+    top = sorted(per_entity.items(), key=lambda x: -x[1])
+    for entity_id, rows in top[:6]:
+        note(f"{entity_id}: {rows:,} entries deleted")
+    if len(top) > 6:
+        note(f"… and {len(top) - 6} more entities")
+    note(f"{left:,} entries left")
+
+
+def poll_notes(note: Callable[[str], None], start: int) -> Callable[[int], None]:
+    """Log lines while Home Assistant deletes in the background: what went since the last look."""
+    last = [start]
+
+    def _on(left: int) -> None:
+        gone = last[0] - left
+        last[0] = left
+        if gone > 0:
+            note(f"{gone:,} entries deleted in the last {DELETE_POLL} s · {left:,} left")
+        else:
+            note(f"Home Assistant is still working · {left:,} entries left")
+
+    return _on
+
+
 async def wait_while_deleting(count: Callable[[], Awaitable[int]], start: int, on_left: Callable[[int], None]) -> int:
     """Wait while the recorder deletes in the background. Returns the rows left.
 
@@ -98,6 +123,8 @@ async def async_cleanup(
     *,
     fast: bool = False,
     rows_left: Callable[[int], None] | None = None,
+    note: Callable[[str], None] | None = None,
+    rows_total: Callable[[int], None] | None = None,
 ) -> dict[str, Any]:
     """Apply durations once, completely. Returns a summary for the panel.
 
@@ -112,6 +139,7 @@ async def async_cleanup(
     instance = recorder_access.recorder(hass)
     fast = fast and recorder_access.fast_delete_available()
     report = rows_left or (lambda _left: None)
+    say = note or (lambda _text: None)
 
     known = set((analysis or {}).get("entities", {})) | set(hass.states.async_entity_ids())
     known |= set(er.async_get(hass).entities)
@@ -119,11 +147,15 @@ async def async_cleanup(
 
     # Count first, so the progress is about rows, not about groups.
     groups = []
+    say("Counting the entries to delete…")
     for days, ids in sorted(raw_plan.items()):
         cutoff = started - days * DAY
         before = await hass.async_add_executor_job(count_states_before, db_path, ids, cutoff)
-        groups.append((ids, cutoff, before))
-    total = sum(before for _ids, _cutoff, before in groups)
+        groups.append((ids, cutoff, before, days))
+    total = sum(g[2] for g in groups)
+    if rows_total:
+        rows_total(total)
+    say(f"{total:,} entries to delete in {len([g for g in groups if g[2]])} groups")
     lt_share = 0.1 if lt_plan else 0.0
     done = 0
     report(total)
@@ -135,28 +167,40 @@ async def async_cleanup(
 
     raw_rows = 0
     raw_left = 0
-    for ids, cutoff, before in groups:
+    for ids, cutoff, before, days in groups:
         if not before:
             continue
+        say(f"Older than {days:g} days: {len(ids):,} entities, {before:,} entries")
         left = before
         if fast:
             gone = 0
             while True:
-                n = await recorder_access.fast_delete_states(hass, ids, cutoff, FAST_BATCH)
+                n, per_entity = await recorder_access.fast_delete_states(hass, ids, cutoff, FAST_BATCH)
                 gone += n
                 left = max(0, before - gone)
                 _show(left, before)
+                batch_notes(say, per_entity, max(0, total - done - gone))
                 if n < FAST_BATCH:
                     break
             left = 0
         else:
             recorder_access.purge_entities_before(hass, ids, cutoff)
             await instance.async_block_till_done()
+            say("Home Assistant deletes them now, in its own small rounds")
 
             async def _count(ids=ids, cutoff=cutoff) -> int:
                 return await hass.async_add_executor_job(count_states_before, db_path, ids, cutoff)
 
-            left = await wait_while_deleting(_count, await _count(), lambda x, b=before: _show(x, b))
+            first = await _count()
+            tell = poll_notes(say, first)
+
+            def _on(x: int, b: int = before, tell: Callable[[int], None] = tell) -> None:
+                _show(x, b)
+                tell(x)
+
+            left = await wait_while_deleting(_count, first, _on)
+            if left:
+                say(f"No progress for {DELETE_STALL // 60} minutes: {left:,} entries stay for now")
         raw_rows += before - left
         raw_left += left
         done += before
@@ -164,7 +208,9 @@ async def async_cleanup(
 
     long_term_rows = 0
     for k, (days, ids) in enumerate(sorted(lt_plan.items()), 1):
-        long_term_rows += await recorder_access.cut_statistics(hass, ids, started - days * DAY)
+        cut = await recorder_access.cut_statistics(hass, ids, started - days * DAY)
+        long_term_rows += cut
+        say(f"Long-term values older than {days:g} days: {cut:,} rows of {len(ids):,} entities deleted")
         progress(1 - lt_share + lt_share * k / len(lt_plan))
 
     bytes_per_state = (analysis or {}).get("bytes_per_state", 0)

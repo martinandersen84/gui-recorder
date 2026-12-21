@@ -148,13 +148,15 @@ async def cut_statistics(hass: HomeAssistant, statistic_ids: list[str], cutoff: 
     return await future
 
 
-async def fast_delete_states(hass: HomeAssistant, entity_ids: list[str], before: float | None, batch: int) -> int:
+async def fast_delete_states(
+    hass: HomeAssistant, entity_ids: list[str], before: float | None, batch: int
+) -> tuple[int, dict[str, int]]:
     """Delete one round of raw values of these entities (older than before, or all).
 
     "Fast delete": instead of the recorder's purge, which deletes a few thousand rows
     per round and checks the attributes table after each, this deletes a large round
     at once inside the recorder thread, with the recorder's own helpers, so its caches
-    stay right. Returns the rows deleted; fewer than batch means done.
+    stay right. Returns the rows deleted (fewer than batch means done) and the rows per entity.
     """
     import asyncio  # noqa: PLC0415
     from dataclasses import dataclass  # noqa: PLC0415
@@ -166,7 +168,7 @@ async def fast_delete_states(hass: HomeAssistant, entity_ids: list[str], before:
     from homeassistant.components.recorder.util import session_scope  # noqa: PLC0415
 
     loop = asyncio.get_running_loop()
-    future: asyncio.Future[int] = loop.create_future()
+    future: asyncio.Future[tuple[int, dict[str, int]]] = loop.create_future()
 
     @dataclass(slots=True)
     class FastDeleteTask(RecorderTask):
@@ -177,16 +179,19 @@ async def fast_delete_states(hass: HomeAssistant, entity_ids: list[str], before:
         def run(self, instance: Any) -> None:
             try:
                 with session_scope(session=instance.get_session()) as session:
-                    meta = session.execute(
-                        text("SELECT metadata_id FROM states_meta WHERE entity_id IN :ids").bindparams(
-                            bindparam("ids", expanding=True)
-                        ),
-                        {"ids": self.ids},
-                    ).scalars().all()
+                    names = dict(
+                        session.execute(
+                            text("SELECT metadata_id, entity_id FROM states_meta WHERE entity_id IN :ids").bindparams(
+                                bindparam("ids", expanding=True)
+                            ),
+                            {"ids": self.ids},
+                        ).all()
+                    )
+                    meta = list(names)
                     if not meta:
                         rows = []
                     else:
-                        query = "SELECT state_id, attributes_id FROM states WHERE metadata_id IN :meta"
+                        query = "SELECT state_id, attributes_id, metadata_id FROM states WHERE metadata_id IN :meta"
                         params: dict[str, Any] = {"meta": list(meta), "limit": self.limit}
                         if self.before is not None:
                             query += " AND last_updated_ts < :before"
@@ -203,10 +208,14 @@ async def fast_delete_states(hass: HomeAssistant, entity_ids: list[str], before:
                         purge._purge_unused_attributes_ids(instance, session, attributes)  # noqa: SLF001
                     if len(rows) < self.limit and self.before is None:
                         purge._purge_old_entity_ids(instance, session)  # noqa: SLF001
+                    per_entity: dict[str, int] = {}
+                    for r in rows:
+                        name = names.get(r[2], "?")
+                        per_entity[name] = per_entity.get(name, 0) + 1
             except Exception as err:  # noqa: BLE001 - handed to the caller
                 loop.call_soon_threadsafe(future.set_exception, err)
                 return
-            loop.call_soon_threadsafe(future.set_result, len(rows))
+            loop.call_soon_threadsafe(future.set_result, (len(rows), per_entity))
 
     recorder(hass).queue_task(FastDeleteTask(entity_ids, before, batch))
     return await future
