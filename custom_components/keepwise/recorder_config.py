@@ -92,7 +92,9 @@ def take_over(config_dir: str, keep_days: float | None) -> TakeOver:
         return TakeOver("manual", f"cannot read configuration.yaml: {err}")
     if managed.exists():
         return TakeOver("manual", f"{MANAGED_FILE} exists but configuration.yaml does not include it")
-    if re.search(r"^\s*packages:", text, re.MULTILINE) and re.search(r"^\s+recorder:", text, re.MULTILINE):
+    # [ \t] and not \s: \s also matches line breaks, so a top-level "recorder:" after an
+    # empty line would look like one inside a package.
+    if re.search(r"^[ \t]*packages:", text, re.MULTILINE) and re.search(r"^[ \t]+recorder:", text, re.MULTILINE):
         return TakeOver("manual", "the recorder may be set in a package")
 
     matches = list(_RECORDER_LINE.finditer(text))

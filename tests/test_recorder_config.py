@@ -83,6 +83,13 @@ def test_keep_days_inserted_after_header(tmp_path) -> None:
     assert "purge_keep_days: 14\nauto_purge: true\n" in text
 
 
+def test_packages_next_to_a_top_level_recorder(tmp_path) -> None:
+    """Packages elsewhere do not stop the take-over of a top-level recorder section."""
+    root = _setup(tmp_path, "homeassistant:\n  packages: !include_dir_named packages\n\nrecorder:\n  purge_keep_days: 90\n")
+    assert rc.take_over(str(root), 90).state == "taken_over"
+    assert "purge_keep_days: 90" in (root / rc.MANAGED_FILE).read_text()
+
+
 def test_unknown_cases_are_left_alone(tmp_path) -> None:
     cases = {
         "packages": "homeassistant:\n  packages:\n    db:\n      recorder:\n        purge_keep_days: 5\n",
