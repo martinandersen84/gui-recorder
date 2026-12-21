@@ -91,6 +91,7 @@ async def async_cleanup(
     done_steps = 0
 
     raw_rows = 0
+    raw_left = 0
     for days, ids in sorted(raw_plan.items()):
         cutoff = started - days * DAY
         before = await hass.async_add_executor_job(count_states_before, db_path, ids, cutoff)
@@ -104,6 +105,7 @@ async def async_cleanup(
                 if left:
                     await asyncio.sleep(2)
             raw_rows += before - left
+            raw_left += left
         done_steps += 1
         progress(done_steps / total_steps)
 
@@ -120,6 +122,8 @@ async def async_cleanup(
         "finished_at": time.time(),
         "raw_entities": sum(len(ids) for ids in raw_plan.values()),
         "raw_rows": raw_rows,
+        # Still queued in the recorder when the time limit ran out: deleted in the background.
+        "raw_rows_left": raw_left,
         "long_term_entities": sum(len(ids) for ids in lt_plan.values()),
         "long_term_rows": long_term_rows,
         "freed_bytes": freed,

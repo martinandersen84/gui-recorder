@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.2
+
+- Fix: Keepwise now takes over the recorder section when `configuration.yaml` also has packages. A top-level `recorder:` after an empty line was mistaken for one inside a package, so purge_keep_days was never set.
+- Window after Apply: a progress bar with percent and time left, and "Save settings" as the first step (it says when a restart is needed). Reopened windows name every step the same way.
+- The bar shows a spinner and the progress while a cleanup runs, and says that a notification follows. Afterwards it shows the result or the error, with "Show log".
+- "Show log" (also in the ⋯ menu) lists what the last cleanup did, step by step, including history the recorder is still deleting in the background.
+- One notification when a cleanup started in the panel ends, and at night only when it fails. The old "leftover data deleted" notification is gone.
+
 ## 0.13.1
 
 - Orphaned data can be cleaned up while some integrations are not loaded (for example because their server is switched off). Their entities stay in the entity registry, so they never count as orphaned and are never deleted.

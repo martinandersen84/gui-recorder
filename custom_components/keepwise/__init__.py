@@ -252,7 +252,7 @@ async def _async_delete_entities(hass: HomeAssistant, data: KeepwiseData, entity
         raise RuntimeError("not_sqlite")
     instance = recorder_access.recorder(hass)
     total = await hass.async_add_executor_job(count_states, db_path, entity_ids)
-    _LOGGER.info("Keepwise deletes leftover data of %d entities: %s", len(entity_ids), ", ".join(entity_ids))
+    _LOGGER.info("Keepwise deletes orphaned data of %d entities: %s", len(entity_ids), ", ".join(entity_ids))
     await hass.services.async_call(
         "recorder", "purge_entities", {"entity_id": entity_ids, "keep_days": 0}, blocking=True
     )
@@ -269,13 +269,6 @@ async def _async_delete_entities(hass: HomeAssistant, data: KeepwiseData, entity
     instance.async_clear_statistics(entity_ids)
     await instance.async_block_till_done()
     data.fraction = 1.0
-    persistent_notification.async_create(
-        hass,
-        f"Keepwise deleted the history of {len(entity_ids)} entities that no longer exist:\n\n"
-        + "\n".join(f"- {entity_id}" for entity_id in entity_ids),
-        title="Keepwise: leftover data deleted",
-        notification_id="keepwise_deleted",
-    )
     return left
 
 
@@ -384,6 +377,7 @@ async def _async_apply_job(
     durations: bool = True,
     shrink: bool | None = None,
     nightly: bool = False,
+    settings_log: dict | None = None,
 ) -> None:
     """Delete old backups, back up, delete leftover data, apply durations, shrink, calculate again.
 
@@ -404,17 +398,21 @@ async def _async_apply_job(
     file_before = analysis.get("file_bytes", 0)
     freed = 0
     summary: dict[str, Any] = {"nightly": nightly}
+    # What was done, step by step, for the log in the panel.
+    log: list[dict[str, Any]] = [{"step": "settings", "ok": True, **settings_log}] if settings_log else []
     try:
         await _async_wait_for_recorder(hass)
         if delete_backups and local_agent:
             data.step = "old_backups"
             await _async_delete_old_backups(hass, delete_backups, local_agent)
+            log.append({"step": "old_backups", "ok": True, "count": len(delete_backups)})
         if backup_to:
             data.step = "backup"
             try:
                 await _async_backup_with_database(hass, backup_to)
             except Exception as err:
                 raise RuntimeError(f"backup_failed:{err}") from err
+            log.append({"step": "backup", "ok": True, "agent": backup_to})
         if leftover_ids:
             data.step, data.fraction = "delete", 0.0
             by_id = {u["entity_id"]: u for u in analysis.get("unused", [])}
@@ -423,6 +421,7 @@ async def _async_apply_job(
             summary["leftover_entities"] = len(leftover_ids)
             if left:
                 _LOGGER.warning("Keepwise: %d raw entries were not deleted within the time limit", left)
+            log.append({"step": "delete", "ok": True, "entities": len(leftover_ids), "rows_left": left})
         if durations:
             data.step, data.fraction = "cleanup", 0.0
 
@@ -432,6 +431,9 @@ async def _async_apply_job(
             result = await async_cleanup(hass, data.settings, data.analysis, _progress)
             freed += result["freed_bytes"]
             summary.update({k: v for k, v in result.items() if k != "freed_bytes"})
+            log.append({"step": "cleanup", "ok": True, **{k: v for k, v in result.items() if k not in ("freed_bytes", "finished_at")}})
+            if result["raw_rows_left"]:
+                _LOGGER.warning("Keepwise: %d raw entries are still being deleted by the recorder", result["raw_rows_left"])
         used = analysis.get("used_bytes", 0)
         asked = shrink is True
         if shrink is None:
@@ -443,22 +445,66 @@ async def _async_apply_job(
             if await async_repack(hass, expected):
                 await recorder_access.recorder(hass).async_block_till_done()
                 summary["shrunk"] = True
+                log.append({"step": "shrink", "ok": True})
             elif asked:
                 raise RuntimeError("shrink_no_room")
+            else:
+                log.append({"step": "shrink", "ok": False, "skipped": "no_room"})
     except Exception as err:  # noqa: BLE001 - shown in the panel
         _LOGGER.exception("Keepwise cleanup failed")
         data.error = str(err)
-        data.last_cleanup = {"finished_at": time.time(), "error": str(err), "step": data.step, "nightly": nightly}
+        log.append({"step": data.step, "ok": False, "error": str(err)})
+        data.last_cleanup = {
+            "started_at": data.started_at, "finished_at": time.time(), "error": str(err),
+            "step": data.step, "nightly": nightly, "log": log,
+        }
         await data.state_store.async_save({"last_cleanup": data.last_cleanup})
+        _notify_cleanup(hass, data.last_cleanup)
         return
-    data.started_at = time.time()
     await _async_run_analysis(hass, data)
     if summary["shrunk"] and data.analysis:
         freed = max(freed, file_before - data.analysis["file_bytes"])
-    summary.update({"finished_at": time.time(), "freed_bytes": int(freed)})
+    summary.update({"started_at": data.started_at, "finished_at": time.time(), "freed_bytes": int(freed), "log": log})
     data.last_cleanup = summary
     await data.state_store.async_save({"last_cleanup": summary})
-    _LOGGER.info("Keepwise cleanup: %s", summary)
+    _LOGGER.info("Keepwise cleanup: %s", {k: v for k, v in summary.items() if k != "log"})
+    if not nightly:
+        _notify_cleanup(hass, summary)
+
+
+_ERROR_TEXTS = {
+    "shrink_no_room": "There was not enough free space to shrink the database.",
+    "backup_failed": "The backup failed, so nothing was deleted.",
+    "delete_backup_failed": "An old backup could not be deleted.",
+}
+_STEP_NAMES = {
+    "old_backups": "Delete old backups",
+    "backup": "Back up",
+    "delete": "Delete orphaned data",
+    "cleanup": "Delete older history",
+    "shrink": "Shrink database",
+}
+
+
+def _notify_cleanup(hass: HomeAssistant, last: dict) -> None:
+    """Tell how a cleanup went: always after one started in the panel, at night only if it failed."""
+    if error := last.get("error"):
+        reason = _ERROR_TEXTS.get(error.split(":")[0], error)
+        step = _STEP_NAMES.get(last.get("step") or "", "")
+        message = f"{step + ': ' if step else ''}{reason} Steps after this one were skipped."
+        title = "Keepwise: cleanup failed"
+    else:
+        freed = last.get("freed_bytes", 0)
+        message = f"About {freed / 1e9:.1f} GB freed." if freed >= 1e8 else "Your settings are applied."
+        if last.get("raw_rows_left"):
+            message += " Home Assistant is still deleting some older history in the background."
+        title = "Keepwise: cleanup finished"
+    persistent_notification.async_create(
+        hass,
+        f"{message}\n\nOpen [Keepwise](/keepwise) and choose Show log to see every step.",
+        title=title,
+        notification_id="keepwise_cleanup",
+    )
 
 
 # ----- Websocket commands -----
@@ -629,6 +675,11 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
                 local_agent=info["local_agent"],
                 leftover_ids=leftover_ids,
                 shrink=msg.get("shrink", False),
+                settings_log={
+                    "keep_days": data.required_keep_days,
+                    "managed": data.config_state == "managed",
+                    "restart": _restart_needed(hass, data),
+                },
             ),
             "keepwise_cleanup",
         )
