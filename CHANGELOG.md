@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.3
+
+- An interrupted cleanup can be finished. Each scan counts, in the database itself, what the saved durations say should already be gone. If that is a noticeable amount, a notice says so, the preview shows the smaller database, and Apply offers "Finish the last cleanup". Before, the panel assumed the database already matched the saved settings and offered nothing to apply.
+
 ## 0.14.2
 
 - Fast delete goes through the database file once, in order, and removes everything due on the way (orphaned data in one pass, older history of all durations in one pass). Before, it deleted entity by entity, and because the entries of one entity are spread over the whole file, almost every entry meant another spot on the disk. It also uses a larger SQLite cache while it runs.

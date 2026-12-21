@@ -25,7 +25,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from . import recorder_access
-from .analysis import count_states_before
+from .analysis import count_statistics_before, count_states_before
 from .const import DELETE_POLL, DELETE_STALL
 from .settings import effective
 
@@ -232,6 +232,33 @@ async def async_cleanup(
         "fast": fast,
         "freed_bytes": freed,
     }
+
+
+async def async_due(hass: HomeAssistant, settings: dict, analysis: dict) -> dict[str, Any]:
+    """What the saved durations say should be gone but is still in the database.
+
+    Counted from the database itself, so an interrupted cleanup shows up in the next scan
+    and can be finished from the panel.
+    """
+    db_path = recorder_access.sqlite_path(hass)
+    if db_path is None:
+        return {"raw_rows": 0, "long_term_rows": 0, "for": durations_key(settings)}
+    now = time.time()
+    keep_days = recorder_access.keep_days(hass) or 10.0
+    known = set(analysis.get("entities", {})) | set(hass.states.async_entity_ids()) | set(er.async_get(hass).entities)
+    raw_plan, lt_plan = plan(sorted(known), settings, entity_groups(hass), keep_days)
+    raw = 0
+    for days, ids in raw_plan.items():
+        raw += await hass.async_add_executor_job(count_states_before, db_path, ids, now - days * DAY)
+    long_term = 0
+    for days, ids in lt_plan.items():
+        long_term += await hass.async_add_executor_job(count_statistics_before, db_path, ids, now - days * DAY)
+    return {"raw_rows": raw, "long_term_rows": long_term, "for": durations_key(settings)}
+
+
+def durations_key(settings: dict) -> list:
+    """The parts of the settings that decide what gets deleted."""
+    return [settings.get("raw_days"), settings.get("long_term_days"), settings.get("exceptions") or []]
 
 
 async def async_repack(hass: HomeAssistant, expected_bytes: int) -> bool:

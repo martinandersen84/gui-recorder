@@ -1040,8 +1040,15 @@ class KeepwisePanel extends HTMLElement {
     const durs = dr.fd !== sv.fd || dr.lt !== sv.lt || !sameExc(dr.exc, sv.exc);
     const pD = this._parts(dr);
     const pS = this._parts(sv);
-    const target = !durs ? full : dr.fd === INF ? INF : Math.max(0, full + pD.raw - pS.raw);
-    const targetLt = !durs ? lng : Math.max(0, lng + pD.longTerm - pS.longTerm);
+    // Still in the database although the saved durations say it goes (an interrupted cleanup).
+    const due = d.due || {};
+    const dueRaw = Math.min(full, (due.raw_rows || 0) * (a.bytes_per_state || 0));
+    const dueLt = Math.min(lng, (due.long_term_rows || 0) * (a.bytes_per_stat || 0));
+    const pending = dueRaw + dueLt >= Math.max(1e8, 0.02 * (full + lng)) ? dueRaw + dueLt : 0;
+    const fullNow = pending ? full - dueRaw : full;
+    const lngNow = pending ? lng - dueLt : lng;
+    const target = !durs ? fullNow : dr.fd === INF ? INF : Math.max(0, fullNow + pD.raw - pS.raw);
+    const targetLt = !durs ? lngNow : Math.max(0, lngNow + pD.longTerm - pS.longTerm);
     const perMonth = pD.growthPerDay * 30;
     const less = target !== INF && target < full - 5e5;
     const freedFull = less ? full - target : 0;
@@ -1057,12 +1064,12 @@ class KeepwisePanel extends HTMLElement {
     const wipe = ui.clean && del.length > 0;
     const cut = wipe ? delB : 0;
     const leftA = Math.max(0, left - cut);
-    Object.assign(v, { base, isOn, del, delB, wipe, cut, leftA, now, target, targetLt, perMonth, less, freedFull, freedLt });
+    Object.assign(v, { base, isOn, del, delB, wipe, cut, leftA, now, target, targetLt, perMonth, less, freedFull, freedLt, pending });
     v.recentN = items.filter((u) => isRecent(u, now)).length;
     v.dashN = items.filter((u) => u.dashboard).length;
 
     const total = target === INF ? INF : target + targetLt + leftA;
-    const changed = durs || wipe;
+    const changed = durs || wipe || !!pending;
     const need = total === INF ? data : Math.min(total, data);
     const fits = need <= v.diskFree;
     // The ring says "file stays" unless a shrink is chosen in the bar.
@@ -1072,10 +1079,10 @@ class KeepwisePanel extends HTMLElement {
     const emptyBig = empty >= 1e9 || (file > 0 && empty >= 0.2 * file);
     const shrinkOnly = !changed && emptyBig && shr;
     const settingsDirty = durs || nightOn !== sv.night || dr.shrink !== sv.shrink || dr.backupFirst !== sv.backupFirst || dr.loNone !== sv.loNone || dr.keepRecent !== sv.keepRecent || dr.keepDash !== sv.keepDash;
-    const dirty = settingsDirty || ui.clean;
+    const dirty = settingsDirty || ui.clean || !!pending;
     const preview = changed && size(total) !== size(data);
     const shorter =
-      less || dr.lt < sv.lt ||
+      !!pending || less || dr.lt < sv.lt ||
       dr.exc.some((e) => {
         const o = sv.exc.find((x) => keyOf(x) === keyOf(e));
         return val(e.fd, dr.fd) < val(o ? o.fd : "g", sv.fd) || val(e.lt, dr.lt) < val(o ? o.lt : "g", sv.lt);
@@ -1207,7 +1214,7 @@ class KeepwisePanel extends HTMLElement {
     const menu = ui.menu
       ? `<div class="pop menu" data-keep>
           ${v?.live && !v.busy ? `${this._nightItem(v)}<hr>` : ""}
-          ${v?.live && !v.busy ? `${v.dirty ? `<button data-a="discard">${esc(t("save.discard"))}</button>` : ""}<button data-a="askReset">${esc(t("menu.reset"))}</button><hr>` : ""}
+          ${v?.live && !v.busy ? `${this._dirtyEdits() ? `<button data-a="discard">${esc(t("save.discard"))}</button>` : ""}<button data-a="askReset">${esc(t("menu.reset"))}</button><hr>` : ""}
           ${v && !v.scan && !v.busy && this._d?.recorder?.sqlite !== false ? `<button data-a="scan">${esc(t("menu.scan"))}</button>` : ""}
           ${v?.ready ? `<button data-a="details">${esc(t("menu.details"))}</button>` : ""}
           ${this._d?.last_cleanup?.log ? `<button data-a="logOpen">${esc(t("menu.log"))}</button>` : ""}
@@ -1412,6 +1419,7 @@ class KeepwisePanel extends HTMLElement {
       }
       if (seen < d.settings_active_at) out.push(`<div class="notice good" data-key="n-active"><span>${esc(t("restart.active"))}</span><button class="btn" data-a="activeOk">${esc(t("notice.ok"))}</button></div>`);
     }
+    if (v.pending && !v.busy && !v.scan) out.push(`<div class="notice" data-key="n-due"><span>${esc(t("due.text", { size: size(v.pending) }))}</span></div>`);
     if (v.scan) out.push(`<div class="notice info" data-key="n-scan"><span>${esc(t("scan.banner"))}</span></div>`);
     if (ui.error) out.push(`<div class="notice" data-key="n-err"><span>${esc(ui.error)}</span><button class="btn" data-a="dismiss">${esc(t("notice.ok"))}</button></div>`);
     else if (d.error && !d.running) out.push(`<div class="notice" data-key="n-derr"><span>${esc(t("error.failed", { error: d.error }))}</span></div>`);
@@ -1825,8 +1833,8 @@ class KeepwisePanel extends HTMLElement {
     if (n) items.push({ key: "old_backups", ic: "trash", t: n === 1 ? t("win.del_one") : n === m.old.length && n > 1 ? t("win.del_all", { count: n }) : t("win.del_n", { count: n }), d: n < 4 ? m.gone.map((b) => this._bkName(b)).join(", ") : `${this._bkName(m.gone[n - 1])} – ${this._bkName(m.gone[0])}` });
     if (m.bk) items.push({ key: "backup", ic: ui.bar.to === "in" ? "copy" : "nas", t: t("win.backup"), d: ui.bar.to === "in" ? t("win.backup_here", { size: size(m.bkG) }) : t("win.backup_other", { size: size(m.bkG), name: (m.disks.find((x) => x.id === m.agent) || {}).name || t("bar.another_disk") }) });
     if (v.wipe) items.push({ key: "delete", ic: "trash", t: t("win.left"), d: t("win.left_d", { count: num(v.del.length), size: size(v.cut) }) });
-    if (v.durs) {
-      const say = dr.fd !== sv.fd ? t("win.fd", { from: dur(sv.fd), to: dur(dr.fd) }) : dr.lt !== sv.lt ? t("win.lt", { from: dur(sv.lt), to: dur(dr.lt) }) : t("win.exc");
+    if (v.durs || v.pending) {
+      const say = !v.durs ? t("win.finish", { size: size(v.pending) }) : dr.fd !== sv.fd ? t("win.fd", { from: dur(sv.fd), to: dur(dr.fd) }) : dr.lt !== sv.lt ? t("win.lt", { from: dur(sv.lt), to: dur(dr.lt) }) : t("win.exc");
       items.push({ key: "cleanup", ic: v.shorter ? "trash" : "clean", t: v.shorter ? t("win.shorter") : t("win.longer"), d: say });
     }
     if (m.sk) items.push({ key: "shrink", ic: "shr", t: t("win.shrink"), d: t("win.shrink_d", { from: size(m.file), to: size(m.c) }) });
@@ -1835,9 +1843,9 @@ class KeepwisePanel extends HTMLElement {
     const need = Math.max(1, Math.ceil((longest === INF ? RAW_FOREVER : longest) - 1e-9));
     const kd = this._d.recorder?.keep_days;
     const restart = kd != null && Math.round(kd) !== need && this._d.config?.state !== "manual";
-    const deletes = !!v.wipe || !!(v.durs && v.shorter);
+    const deletes = !!v.wipe || !!((v.durs || v.pending) && v.shorter);
     return { items, free: m.cur.free, grows: m.tot > m.file + 5e8, night: v.custom, naked: m.loses && !m.bk && m.canBk, gone: n, restart, deletes,
-      sizes: { old: n, backup: m.bk ? m.bkG : 0, delete: v.wipe ? v.cut : 0, cleanup: v.durs && v.shorter ? (v.freedFull || 0) + (v.freedLt || 0) : 0, shrink: m.sk ? m.c : 0 },
+      sizes: { old: n, backup: m.bk ? m.bkG : 0, delete: v.wipe ? v.cut : 0, cleanup: (v.durs || v.pending) && v.shorter ? (v.freedFull || 0) + (v.freedLt || 0) : 0, shrink: m.sk ? m.c : 0 },
       send: { backup_to: m.agent, delete_backups: m.gone.map((b) => b.id), shrink: m.sk } };
   }
 

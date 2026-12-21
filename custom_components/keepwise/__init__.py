@@ -39,6 +39,8 @@ from .cleanup import (
     REPACK_MIN_BYTES,
     REPACK_MIN_SHARE,
     async_cleanup,
+    async_due,
+    durations_key,
     async_repack,
     batch_notes,
     poll_notes,
@@ -280,6 +282,10 @@ async def _async_run_analysis(
         for item in result["unused"]:
             item["energy"] = item["entity_id"] in energy
             item["dashboard"] = item["entity_id"] in on_dashboards
+        if data.settings_saved:
+            # What the saved durations still have to delete (after an interrupted cleanup).
+            data.step = "forecast"
+            result["due"] = await async_due(hass, data.settings, result)
         first = data.analysis is None
         data.analysis = result
         await data.store.async_save(result)
@@ -629,6 +635,14 @@ def _current_settings(hass: HomeAssistant, data: KeepwiseData) -> dict:
     return settings
 
 
+def _due(data: KeepwiseData) -> dict | None:
+    """Rows the saved durations still have to delete, if the last scan counted them for these settings."""
+    due = (data.analysis or {}).get("due")
+    if not due or not data.settings_saved or due.get("for") != durations_key(data.settings):
+        return None
+    return {"raw_rows": due["raw_rows"], "long_term_rows": due["long_term_rows"]}
+
+
 def _progress(data: KeepwiseData) -> dict:
     return {
         "running": data.running,
@@ -663,6 +677,8 @@ async def ws_overview(hass: HomeAssistant, connection: websocket_api.ActiveConne
             **_progress(data),
             "version": data.version,
             "analysis": data.analysis,
+            # Still to delete for the saved durations, if the last scan counted it for them.
+            "due": _due(data),
             "disk": disk,
             "settings": _current_settings(hass, data),
             "settings_saved": data.settings_saved,
