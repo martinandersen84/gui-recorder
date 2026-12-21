@@ -11,11 +11,13 @@ Needs the frontend package matching the installed Home Assistant core
 from __future__ import annotations
 
 from pathlib import Path
+import time
+from unittest.mock import patch
 
 import pytest
 import yaml
 
-from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder import get_instance, purge
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entityfilter import convert_include_exclude_filter
 from homeassistant.setup import async_setup_component
@@ -133,12 +135,22 @@ async def test_purge_excluded_entities_on_a_real_database(hass: HomeAssistant, c
 
 
 async def test_purge_larger_than_one_recorder_batch_reports_final_stats(hass: HomeAssistant, client) -> None:
-    """The recorder purges in batches; the statistics must not be taken after the first one."""
-    get_instance(hass).max_bind_vars = 2
-    await _record(hass, "sensor.noisy", [str(i) for i in range(30)])
-    await _record(hass, "sensor.quiet", ["1", "2"])
+    """The recorder purges in batches; the statistics must not be taken after the first one.
 
-    result = await client("purge_entity", entity_id="sensor.noisy")
+    Each batch is slowed down to what a real one takes: with a handful of rows they
+    would all be over before anything could look at the database.
+    """
+    get_instance(hass).max_bind_vars = 2
+    await _record(hass, "sensor.noisy", [str(i) for i in range(10)])
+    await _record(hass, "sensor.quiet", ["1", "2"])
+    real_purge = purge.purge_entity_data
+
+    def slow_purge(*args):
+        time.sleep(0.2)
+        return real_purge(*args)
+
+    with patch.object(purge, "purge_entity_data", slow_purge):
+        result = await client("purge_entity", entity_id="sensor.noisy")
     assert "sensor.noisy" not in result["stats"]["entity_counts"]
     assert result["stats"]["entity_counts"]["sensor.quiet"] == 2
 
